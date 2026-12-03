@@ -28,7 +28,7 @@ static UInt32 newsBefore(UInt32 done)		/* resources created by the first `done` 
 {
 	UInt32 n = 0;
 	for (UInt32 i = TD_FIRST; i < TD_FIRST + TD_COUNT; i++)
-		if (kCreator[i] >= INIT_FIRST && kCreator[i] < INIT_FIRST + done)
+		if ((UInt32)kCreator[i] - INIT_FIRST < done)	/* unsigned: a creator before init wraps and fails */
 			n++;
 	return n;
 }
