@@ -1212,6 +1212,7 @@ bool VoodooHDADevice::suspend()
 //	logMsg("Resetting controller...\n");
 	if (!resetController(false)) {
 		errorMsg("error: resetController failed\n");
+		UNLOCK();
 		return false;
 	}
 
@@ -1249,6 +1250,7 @@ bool VoodooHDADevice::resume()
 	logMsg("Resetting controller...\n");
 	if (!resetController(true)) {
 		errorMsg("error: resetController failed\n");
+		UNLOCK();
 		return false;
 	}
 
