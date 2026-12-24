@@ -8,18 +8,28 @@
 # recording, and idle pauses long enough for the DSP to enter D0i3 and wake again. Nothing is saved: rec only measures.
 # The mute state and the noise-reduction strength are put back at the end (also on Ctrl-C).
 # Afterwards it checks the kernel log of the run for errors and prints a summary.
+# With voodoosofnr=0 there is no noise-reduced device: only the raw one is tested, and the summary says so.
 # Exit code: 0 = no problem found, 1 = problems (listed), 2 = could not run.
 set -uo pipefail
 cd "$(dirname "$0")" || exit 2
 REC=./rec; CTL=./sofctl
+LOGTOOL="${SOF_STRESS_LOG:-/usr/bin/log}"	# tests/test-stress.sh puts a fake here
 [ -x "$REC" ] && [ -x "$CTL" ] || { echo "build the tools first: ./build.sh"; exit 2; }
 ROUNDS="${1:-1}"
 printf '%s' "$ROUNDS" | grep -Eq '^[1-9][0-9]?$' || { echo "rounds must be 1..99"; exit 2; }
 
-# device names from their UIDs (the names are English or Turkish depending on the build)
-RAW=$("$REC" list | sed -n "s/^[0-9]* '\(.*\)' uid=VoodooHDASofEngine:2$/\1/p")
-NR=$("$REC" list | sed -n "s/^[0-9]* '\(.*\)' uid=VoodooHDASofEngine:3$/\1/p")
-[ -n "$RAW" ] || { echo "no SOF microphone device (is the kext loaded with -voodoosof?)"; exit 2; }
+# The driver says which device is raw and which is noise-reduced ("raw|nr <TAB> UID <TAB> name").
+# The number in the UID counts all audio engines, so it is different on every laptop.
+DEVS=$("$CTL" devices) || { echo "no SOF microphone device (is the kext loaded with -voodoosof?)"; exit 2; }
+uid_of() { awk -F '\t' -v k="$1" '$1==k{print $2}' <<<"$DEVS"; }
+name_of() { awk -F '\t' -v k="$1" '$1==k{print $3}' <<<"$DEVS"; }
+RAW=$(uid_of raw); NR=$(uid_of nr)
+if [ -z "$RAW" ] || [ "$(grep -c . <<<"$RAW")" != 1 ] || { [ -n "$NR" ] && [ "$(grep -c . <<<"$NR")" != 1 ]; }; then
+	echo "expected one raw and at most one noise-reduced SOF microphone, the driver has:"; echo "$DEVS"; exit 2
+fi
+echo "raw device:        $(name_of raw) ($RAW)"
+if [ -n "$NR" ]; then echo "noise reduction:   $(name_of nr) ($NR)"
+else echo "noise reduction:   no such device (voodoosofnr=0?) - only the raw device is tested"; fi
 
 # every check below must be able to fail: a tool that cannot read or set something is a problem,
 # never a silent pass
@@ -87,7 +97,7 @@ sleep 4		# the HAL stops a stream a moment after its last client, and the log is
 # ---------------------------------------------------------------- kernel log of the run
 KLOG=$(mktemp "${TMPDIR:-/tmp}/sof-stress-klog.XXXXXX") || { echo "mktemp failed"; exit 2; }
 logrc=0
-/usr/bin/log show --start "$START" --predicate 'eventMessage CONTAINS "VoodooHDA SOF"' --style compact > "$KLOG" 2>/dev/null || logrc=$?
+"$LOGTOOL" show --start "$START" --predicate 'eventMessage CONTAINS "VoodooHDA SOF"' --style compact > "$KLOG" 2>/dev/null || logrc=$?
 bad=$(grep -iE 'error|timeout|broken|recovery|halt|panic|warning|failed|stuck|watchdog|frozen' "$KLOG" | grep -v 'error 0 (' || true)
 started=$(grep -c 'DMIC capture started' "$KLOG" || true)
 stopped=$(grep -c 'DMIC capture stopped' "$KLOG" || true)
@@ -121,5 +131,8 @@ if [ "$logrc" != 0 ] || [ ! -s "$KLOG" ] || [ "$started" = 0 ]; then
 fi
 [ "$started" = "$stopped" ] || { echo "PROBLEM: DMIC start/stop do not match"; problems=1; }
 if [ -n "$bad" ]; then echo "PROBLEM: kernel log lines:"; echo "$bad" | cut -c1-220 | head -40; problems=1; fi
-[ "$problems" = 0 ] && echo "OK: no problem found" || echo "problems found (rec output: $LOG)"
+[ -n "$NR" ] || echo "NOT TESTED: noise reduction, both devices at once (no noise-reduced device, voodoosofnr=0?)"
+if [ "$problems" != 0 ]; then echo "problems found (rec output: $LOG)"
+elif [ -n "$NR" ]; then echo "OK: no problem found"
+else echo "OK: no problem found (raw device only)"; fi
 exit "$problems"

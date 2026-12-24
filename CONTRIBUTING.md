@@ -57,6 +57,7 @@ Pull requests are welcome. Please keep them small and focused.
   tests/test-profile-tool.sh
   tests/test-sof-logic.sh
   tests/test-nhlt.sh
+  tests/test-stress.sh
   ```
 
   They never touch the real system. CI runs them too, along with `bash -n` and ShellCheck on every script. Shell scripts must keep working with macOS `/bin/bash` 3.2.

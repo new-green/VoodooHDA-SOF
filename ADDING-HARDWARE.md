@@ -57,7 +57,7 @@ Use the **Support for another laptop** template and paste or attach everything f
 
 ### 5. Test the candidate build
 
-You get a kext built with your profile (`candidate`). Boot it with `-voodoosof -voodoosofcandidate` and send:
+You get a kext built with your profile (`candidate`). Boot it with `-voodoosof -voodoosofcandidate` (and without `voodoosofnr=0`, so that the noise-reduction device is tested too) and send:
 
 - the three commands from step 2,
 - the result of `./stress.sh` from `sof-test-tools.zip` in the release (or `tools/sof-test/build.sh` from the repo; after unzipping run `xattr -cr .` in that folder once). It says `OK: no problem found` only when every check could run,

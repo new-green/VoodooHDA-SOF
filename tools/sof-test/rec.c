@@ -23,7 +23,7 @@ int main(int argc,char**argv){
     CFStringRef u; p.mSelector=kAudioDevicePropertyDeviceUID; s2=sizeof(u); AudioObjectGetPropertyData(ids[i],&p,0,NULL,&s2,&u);
     char ub[256]; CFStringGetCString(u,ub,256,kCFStringEncodingUTF8);
     if(!strcmp(argv[1],"list")) printf("%u '%s' uid=%s\n",ids[i],buf,ub);
-    else if(!strcmp(buf,argv[1])) uid=u;
+    else if(!strcmp(buf,argv[1])||!strcmp(ub,argv[1])) uid=u;
   }
   if(!strcmp(argv[1],"list")) return 0;
   if(!uid){fprintf(stderr,"device not found\n");return 1;}

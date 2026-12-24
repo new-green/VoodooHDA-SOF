@@ -2,6 +2,14 @@
 
 **English** | [Türkçe](CHANGELOG.tr.md)
 
+## Unreleased
+
+### Fixed
+- If the controller reset failed on the way into or out of sleep, the driver kept its device lock, and the next wake-up could hang on it. The lock is now released (by @YangZhou91, #3). Sleep/wake of the SOF microphone is still not supported.
+- `tools/sof-test/stress.sh` only found the microphones on laptops where they are `VoodooHDASofEngine:2` and `:3`. That number counts all audio engines, so it differs between laptops; with `voodoosofnr=0` the raw microphone could even be taken for the noise-reduced one. The script now asks the driver (`sofctl devices`), and says so when only the raw device was tested. Reported by @YangZhou91 in #3.
+- `sofctl mute` and `sofctl nr` exited with 0 even when the value was not set, so `stress.sh` could not notice it. They now exit with 1. `tests/test-stress.sh` (14 tests, fake tools) covers both.
+- `rec` also accepts a device UID.
+
 ## 3.6.9-sof5 (2026-12-03), experimental
 
 Tested on the HP ProBook 440 G9 with the final build: the profile matches by subsystem, the firmware ABI check passes, the topology loads completely, and `tools/sof-test/stress.sh` (which no longer reports OK when it cannot check) ran 179 recordings with no failures and no watchdog, stall or IPC-timeout counts. The catalog, matching, NHLT and lifecycle code are also covered by 122 user-space tests. No second laptop has been tested yet.

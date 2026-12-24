@@ -59,7 +59,7 @@ python3 -I sof/linux-capture/nhlt_parse.py ~/sof-ref/trace-*/firmware/NHLT.aml  
 
 ### 5. Aday derlemeyi test edin
 
-Size kendi profilinizle (`candidate`) derlenmiş bir kext gelir. `-voodoosof -voodoosofcandidate` ile açın ve şunları gönderin:
+Size kendi profilinizle (`candidate`) derlenmiş bir kext gelir. `-voodoosof -voodoosofcandidate` ile açın (gürültü azaltmalı cihaz da test edilsin diye `voodoosofnr=0` olmadan) ve şunları gönderin:
 
 - 2. adımdaki üç komutun çıktısı,
 - sürümdeki `sof-test-tools.zip` içindeki `./stress.sh` sonucu (ya da repodan `tools/sof-test/build.sh` ile derleyin; zipten çıkardıktan sonra o klasörde bir kez `xattr -cr .` çalıştırın). Bu araç her kontrolü yapabildiğinde `OK: no problem found` der, yapamadığında demez.

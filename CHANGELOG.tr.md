@@ -2,6 +2,14 @@
 
 [English](CHANGELOG.md) | **Türkçe**
 
+## Yayınlanmadı
+
+### Düzeltilenler
+- Uykuya geçerken ya da uykudan çıkarken denetleyici reseti başarısız olursa sürücü cihaz kilidini bırakmıyordu ve sonraki uyanış bu kilitte takılabiliyordu. Kilit artık bırakılıyor (@YangZhou91, #3). SOF mikrofonunda uyku/uyanma hâlâ desteklenmiyor.
+- `tools/sof-test/stress.sh` mikrofonları yalnızca `VoodooHDASofEngine:2` ve `:3` oldukları laptoplarda bulabiliyordu. Bu numara bütün ses motorlarını saydığı için laptoptan laptopa değişiyor. `voodoosofnr=0` ile ham mikrofon gürültü azaltmalı cihaz sanılabiliyordu. Script artık cihazları sürücüye soruyor (`sofctl devices`) ve yalnızca ham cihaz test edildiyse bunu yazıyor. Bildiren: @YangZhou91, #3.
+- `sofctl mute` ve `sofctl nr`, değer ayarlanamasa bile 0 ile çıkıyordu, bu yüzden `stress.sh` bunu fark edemiyordu. Artık 1 ile çıkıyorlar. `tests/test-stress.sh` (14 test, sahte araçlarla) ikisini de sınıyor.
+- `rec` artık cihaz UID'sini de kabul ediyor.
+
 ## 3.6.9-sof5 (2026-12-03), deneysel
 
 Son derlemeyle HP ProBook 440 G9'da test edildi:

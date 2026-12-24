@@ -42,6 +42,9 @@ jobs:
       - name: NHLT parser (bounds, normalized signature)
         run: tests/test-nhlt.sh
 
+      - name: Stress script (device selection, no false OK; fake tools)
+        run: tests/test-stress.sh
+
   build:
     runs-on: macos-15
     steps:
@@ -104,8 +107,8 @@ jobs:
           ditto tools/SofMicBar/build/SofMicBar.app "$d/SofMicBar.app"
           cp install/install-sofmicbar.sh "$d/"
           (cd "$d" && zip -qry ../../pkg/SofMicBar.zip SofMicBar.app install-sofmicbar.sh)
-          mkdir -p out/tools && cp tools/sof-test/rec tools/sof-test/sofctl out/tools/
-          (cd out/tools && zip -qry ../../pkg/sof-test-tools.zip rec sofctl)
+          mkdir -p out/tools && cp tools/sof-test/rec tools/sof-test/sofctl tools/sof-test/stress.sh out/tools/
+          (cd out/tools && zip -qry ../../pkg/sof-test-tools.zip rec sofctl stress.sh)
           # list into a variable first: 'unzip -l | grep -q' dies of SIGPIPE under pipefail
           for z in pkg/VoodooHDA-SOF-en.zip pkg/VoodooHDA-SOF-tr.zip; do
             list=$(unzip -l "$z"); echo "$list"

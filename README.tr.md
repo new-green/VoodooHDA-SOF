@@ -129,7 +129,7 @@ Normal bir açılış yaklaşık on satır log yazar: `enabled`, `FW_READY: vers
 `tools/sof-test/` klasöründe (`tools/sof-test/build.sh` ile derlenir) küçük komut satırı araçları var:
 
 - `rec` bir cihazdan kayıt alıp seviyesini yazar.
-- `sofctl` sessize almayı ve gürültü azaltma gücünü okur veya ayarlar. `sofctl status` sürücünün sağlık sayaçlarını yazar (durum, IPC zaman aşımları, D0i3 giriş ve çıkışları, kurtarmalar, bekçi yeniden başlatmaları, son hata); `ioreg -l -w0 | grep SofHealth` aynısını gösterir.
+- `sofctl` sessize almayı ve gürültü azaltma gücünü okur veya ayarlar. `sofctl devices` SOF mikrofonlarını listeler ve hangisinin gürültü azaltmalı olduğunu yazar. `sofctl status` sürücünün sağlık sayaçlarını yazar (durum, IPC zaman aşımları, D0i3 giriş ve çıkışları, kurtarmalar, bekçi yeniden başlatmaları, son hata); `ioreg -l -w0 | grep SofHealth` aynısını gösterir.
 - `stress.sh` iki mikrofonu defalarca, aynı anda ve iç içe açıp kapatır, kayıt sırasında sessize almayı ve gürültü azaltma gücünü değiştirir, DSP'nin uyuyup uyanmasını sağlar. Sonra kernel log'unda hata arar. Birkaç dakika sürer ve diske hiçbir şey kaydetmez.
 
 Kayıt sırasında konum donarsa ya da DSP yanıt vermeyi keserse sürücü mikrofon akışını kendiliğinden yeniden başlatır (önce yalnızca akışı, gerekirse bütün DSP'yi; açılış başına en fazla 5 kez, 10 sn arayla). `sofctl test stall` ve `sofctl test ipc` iki durumu da taklit eder, ama yalnızca `-voodoosofdbg` ile açıldıysa.
