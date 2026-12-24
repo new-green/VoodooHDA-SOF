@@ -26,6 +26,9 @@
 #define SOF_NAME_MIC_NR		"Internal Microphone (Noise Reduction)"
 #endif
 
+static_assert(SOF_ENGINE_POLL_GUARD_MS * SOF_DMIC_RATE / 1000 > SOF_DMIC_PERIOD / SOF_DMIC_FRAME_BYTES,
+	      "the poll guard covers one DMA period");
+
 #define ENGLOG(fmt, ...)	IOLog("VoodooHDA SOF engine: " fmt "\n", ##__VA_ARGS__)
 
 #define super IOAudioEngine
@@ -52,6 +55,34 @@ static const float kSofNrFloor[SOF_NR_STRENGTH_MAX + 1] = {
 	1.202264e-02f, 1.148154e-02f, 1.096478e-02f, 1.047129e-02f, 0.000000e+00f
 };
 
+/*
+ * Copy frames out of the DMIC ring. The DMA buffer is mapped uncached: every load goes to memory,
+ * whatever its size, so fetch 4 frames per load instead of one sample.
+ */
+static void sofRingRead(SInt16 *dst, const SInt16 *src, UInt32 frames)
+{
+	typedef UInt32 Vec4 __attribute__((vector_size(16), may_alias));
+	typedef UInt32 Vec4u __attribute__((vector_size(16), may_alias, aligned(4)));
+	typedef UInt32 Frame __attribute__((may_alias));		/* one S16 stereo frame */
+	const volatile Frame *s = (const volatile Frame *)src;
+	Frame *d = (Frame *)dst;
+
+	for (; frames && ((uintptr_t)s & 15); frames--)
+		*d++ = *s++;
+	for (; frames >= 4; frames -= 4, s += 4, d += 4)
+		*(Vec4u *)d = *(const volatile Vec4 *)s;
+	for (; frames; frames--)
+		*d++ = *s++;
+}
+
+/*
+ * Flush denormals (FTZ + DAZ) while the denoiser runs. After digital silence (the DSP mute gives
+ * exact zeros) the filter and network states fade into denormals, where every operation takes a
+ * microcode assist: a muted microphone cost several times more CPU than a live one. Values this
+ * small (< 1e-38) are inaudible. The caller's MXCSR is put back.
+ */
+#define SOF_MXCSR_FTZ_DAZ		0x8040U
+
 bool VoodooHDASofEngine::initWithSof(VoodooHDASof *sof, UInt32 nrMode)
 {
 	if (!super::init(NULL) || !sof || !sof->captureBuffer() || nrMode > kSofNrStrong)
@@ -63,10 +94,11 @@ bool VoodooHDASofEngine::initWithSof(VoodooHDASof *sof, UInt32 nrMode)
 		return true;
 	/* RNNoise is a single static instance: only one noise-reduced engine may exist */
 	mNrLock = IOLockAlloc();
+	mNrRaw = (SInt16 *)IOMalloc(RNNK_FRAME * SOF_DMIC_FRAME_BYTES);
 	mNrIn = (float *)IOMalloc(RNNK_FRAME * sizeof(float));
 	mNrBlk = (float *)IOMalloc(RNNK_FRAME * sizeof(float));
 	mNrOut = (float *)IOMalloc(SOF_RING_FRAMES * sizeof(float));
-	if (!mNrLock || !mNrIn || !mNrBlk || !mNrOut)
+	if (!mNrLock || !mNrRaw || !mNrIn || !mNrBlk || !mNrOut)
 		return false;
 	mNrStrength = mNrStrengthApplied = mNrMode == kSofNrStrong ? SOF_NR_STRENGTH_MAX : SOF_NR_STRENGTH_LIGHT;
 	if (rnnk_init(kSofNrFloor[mNrStrengthApplied]) != 0) {
@@ -92,12 +124,15 @@ void VoodooHDASofEngine::free()
 		mSof->release();
 		mSof = NULL;
 	}
+	if (mNrRaw)
+		IOFree(mNrRaw, RNNK_FRAME * SOF_DMIC_FRAME_BYTES);
 	if (mNrIn)
 		IOFree(mNrIn, RNNK_FRAME * sizeof(float));
 	if (mNrBlk)
 		IOFree(mNrBlk, RNNK_FRAME * sizeof(float));
 	if (mNrOut)
 		IOFree(mNrOut, SOF_RING_FRAMES * sizeof(float));
+	mNrRaw = NULL;
 	mNrIn = mNrBlk = mNrOut = NULL;
 	if (mNrLock) {
 		IOLockFree(mNrLock);
@@ -309,6 +344,7 @@ IOReturn VoodooHDASofEngine::performAudioEngineStart()
 		mLimHits = 0;
 		mGateCut = 0;
 		mNrSkips = mNrBehind = mNrMaxGap = 0;
+		mNrTime = mNrTimeMax = 0;
 		IOLockUnlock(mNrLock);
 	}
 	/*
@@ -340,11 +376,16 @@ IOReturn VoodooHDASofEngine::performAudioEngineStop()
 		mRunning = false;
 		mSof->captureStop();
 	}
-	if (mNrLock)
+	if (mNrLock) {
+		uint64_t sum = 0, max = 0;
+		absolutetime_to_nanoseconds(mNrTime, &sum);
+		absolutetime_to_nanoseconds(mNrTimeMax, &max);
 		ENGLOG("stopped after %u buffer wraps (%u denoised blocks, %u limiter hits, %u gated, %u skips, "
-		       "%u re-reads, max gap %u)", (unsigned)mWraps, (unsigned)mNrBlocks, (unsigned)mLimHits,
-		       (unsigned)mGateCut, (unsigned)mNrSkips, (unsigned)mNrBehind, (unsigned)mNrMaxGap);
-	else
+		       "%u re-reads, max gap %u, %u us per 10 ms block, longest read %u us)", (unsigned)mWraps,
+		       (unsigned)mNrBlocks, (unsigned)mLimHits, (unsigned)mGateCut, (unsigned)mNrSkips,
+		       (unsigned)mNrBehind, (unsigned)mNrMaxGap,
+		       (unsigned)(mNrBlocks ? sum / mNrBlocks / 1000 : 0), (unsigned)(max / 1000));
+	} else
 		ENGLOG("stopped after %u buffer wraps", (unsigned)mWraps);
 	return kIOReturnSuccess;
 }
@@ -454,16 +495,27 @@ void VoodooHDASofEngine::nrFeed(const SInt16 *ring, UInt32 endFrame)
 
 	UInt32 todo = (endFrame + SOF_RING_FRAMES - mNrInPos) % SOF_RING_FRAMES;
 
-	while (todo--) {
-		const SInt16 *f = ring + mNrInPos * SOF_DMIC_CHANNELS;
+	while (todo) {
 		if (mNrFill == 0)
 			mNrBlockStart = mNrInPos;
-		double x = 0.5 * ((double)f[0] + (double)f[1]);		/* RNNoise works in 16-bit scale */
-		double y = b0 * x + b1 * mHpX1 + b2 * mHpX2 - a1 * mHpY1 - a2 * mHpY2;
-		mHpX2 = mHpX1; mHpX1 = x;
-		mHpY2 = mHpY1; mHpY1 = y;
-		mNrIn[mNrFill++] = (float)y;
-		mNrInPos = (mNrInPos + 1) % SOF_RING_FRAMES;
+		/* a run without a wrap, up to the end of the block or of the input */
+		UInt32 n = RNNK_FRAME - mNrFill;
+		if (n > todo)
+			n = todo;
+		if (n > SOF_RING_FRAMES - mNrInPos)
+			n = SOF_RING_FRAMES - mNrInPos;
+		sofRingRead(mNrRaw, ring + mNrInPos * SOF_DMIC_CHANNELS, n);
+		for (UInt32 i = 0; i < n; i++) {
+			const SInt16 *f = mNrRaw + i * SOF_DMIC_CHANNELS;
+			double x = 0.5 * ((double)f[0] + (double)f[1]);		/* RNNoise works in 16-bit scale */
+			double y = b0 * x + b1 * mHpX1 + b2 * mHpX2 - a1 * mHpY1 - a2 * mHpY2;
+			mHpX2 = mHpX1; mHpX1 = x;
+			mHpY2 = mHpY1; mHpY1 = y;
+			mNrIn[mNrFill + i] = (float)y;
+		}
+		mNrFill += n;
+		mNrInPos = (mNrInPos + n) % SOF_RING_FRAMES;
+		todo -= n;
 		if (mNrFill == RNNK_FRAME) {
 			nrGate(rnnk_process(mNrBlk, mNrIn));
 			UInt32 o = (mNrBlockStart + RNNK_FRAME) % SOF_RING_FRAMES;
@@ -498,8 +550,14 @@ IOReturn VoodooHDASofEngine::convertInputSamples(const void *sampleBuf, void *de
 		return kIOReturnSuccess;
 	}
 	if (mNrMode == kSofNrOff || !mNrLock) {
-		for (UInt32 i = 0; i < n; i++)
-			dst[i] = (float)src[i] * scale;
+		const UInt32 piece = 64;		/* frames; small, this is the kernel stack */
+		SInt16 raw[piece * SOF_DMIC_CHANNELS];
+		for (UInt32 off = 0; off < numSampleFrames; off += piece) {
+			UInt32 c = numSampleFrames - off < piece ? numSampleFrames - off : piece;
+			sofRingRead(raw, src + off * SOF_DMIC_CHANNELS, c);
+			for (UInt32 i = 0; i < c * SOF_DMIC_CHANNELS; i++)
+				dst[off * SOF_DMIC_CHANNELS + i] = (float)raw[i] * scale;
+		}
 		return kIOReturnSuccess;
 	}
 	/* a long read goes through the denoiser in pieces, each judged like a normal read */
@@ -514,8 +572,12 @@ IOReturn VoodooHDASofEngine::convertInputSamples(const void *sampleBuf, void *de
 void VoodooHDASofEngine::nrConvert(const void *sampleBuf, float *dst, UInt32 firstSampleFrame, UInt32 numSampleFrames)
 {
 	const float scale = 1.0f / 32768.0f;
+	uint64_t t0, t1;
 
 	IOLockLock(mNrLock);
+	clock_get_uptime(&t0);
+	UInt32 mxcsr = __builtin_ia32_stmxcsr();
+	__builtin_ia32_ldmxcsr(mxcsr | SOF_MXCSR_FTZ_DAZ);
 	UInt32 gen = mSof->captureGeneration();
 	if (gen != mNrGen) {		/* the stream was (re)started: old ring positions mean nothing now */
 		mNrGen = gen;
@@ -555,11 +617,16 @@ void VoodooHDASofEngine::nrConvert(const void *sampleBuf, float *dst, UInt32 fir
 	if (ageEnd < ageIn || !mNrSync || mNrInPos == restart)
 		nrFeed((const SInt16 *)sampleBuf, end);
 	mNrSync = true;
+	__builtin_ia32_ldmxcsr(mxcsr);
 	for (UInt32 i = 0; i < numSampleFrames; i++) {
-		float v = mNrOut[(firstSampleFrame + i) % SOF_RING_FRAMES] * scale;
+		float v = mNrOut[firstSampleFrame + i] * scale;
 		dst[2 * i] = v;
 		dst[2 * i + 1] = v;
 	}
+	clock_get_uptime(&t1);
+	mNrTime += t1 - t0;
+	if (t1 - t0 > mNrTimeMax)
+		mNrTimeMax = t1 - t0;
 	IOLockUnlock(mNrLock);
 }
 
@@ -567,14 +634,17 @@ void VoodooHDASofEngine::nrConvert(const void *sampleBuf, float *dst, UInt32 fir
  * No interrupts: poll the DMA position and take one time stamp per buffer wrap, back-dated by the
  * frames written since that wrap. The linear position counts every wrap, so a late poll (system
  * stalled longer than one buffer, 341 ms) still accounts for all of them instead of losing one.
+ * Returns when to poll next (sofNextPollMs): seldom, but every 5 ms around the coming wrap.
  */
-void VoodooHDASofEngine::pollPosition()
+UInt32 VoodooHDASofEngine::pollPosition()
 {
 	UInt32 gen = mSof->captureGeneration();
 	UInt32 bytes = mSof->captureBytes();
 	UInt32 delta = bytes - mLastBytes;			/* mod 2^32, fine across the 4 GB wrap */
 	UInt32 wraps;
-	uint64_t now;
+	UInt32 next = sofNextPollMs((bytes % SOF_DMIC_BUF_SIZE) / SOF_DMIC_FRAME_BYTES, SOF_RING_FRAMES, SOF_DMIC_RATE,
+				    SOF_ENGINE_POLL_MS, SOF_ENGINE_POLL_MAX_MS, SOF_ENGINE_POLL_GUARD_MS);
+	uint64_t now, ns;
 
 	clock_get_uptime(&now);
 	if (gen != mGen) {
@@ -593,14 +663,13 @@ void VoodooHDASofEngine::pollPosition()
 		mLastBytes = bytes;
 		mMovedAt = now;
 		mStallReported = false;
-		return;
+		return next;
 	}
 	/* frozen position while running: tell the SOF core once (it rate-limits the restarts) */
 	if (bytes != mLastBytes) {
 		mMovedAt = now;
 		mStallReported = false;
 	} else if (!mStallReported) {
-		uint64_t ns;
 		absolutetime_to_nanoseconds(now - mMovedAt, &ns);
 		if (ns > (uint64_t)SOF_STALL_MS * 1000000ULL) {
 			ENGLOG("capture position frozen for %llu ms", (unsigned long long)(ns / 1000000ULL));
@@ -612,7 +681,7 @@ void VoodooHDASofEngine::pollPosition()
 	/* position jumped (stopped under us, back at 0): resync, no time stamps */
 	if (delta > SOF_POLL_MAX_WRAPS * SOF_DMIC_BUF_SIZE) {
 		mLastBytes = bytes;
-		return;
+		return next;
 	}
 	wraps = (UInt32)(((uint64_t)(mLastBytes % SOF_DMIC_BUF_SIZE) + delta) / SOF_DMIC_BUF_SIZE);
 	if (wraps) {
@@ -631,8 +700,9 @@ void VoodooHDASofEngine::pollPosition()
 	mLastBytes = bytes;
 
 	/* speech level for SofMicBar's gate setting (NR engine only) */
-	if (mNrLock && ++mLevelPolls >= SOF_LEVEL_PUBLISH_POLLS) {
-		mLevelPolls = 0;
+	absolutetime_to_nanoseconds(now - mLevelAt, &ns);
+	if (mNrLock && ns >= (uint64_t)SOF_LEVEL_PUBLISH_MS * 1000000ULL) {
+		mLevelAt = now;
 		float db = mSpeechDb;
 		UInt32 m = db <= -99.0f ? 0 : (UInt32)(-db + 0.5f);
 		if (m != mLevelPublished) {
@@ -640,6 +710,7 @@ void VoodooHDASofEngine::pollPosition()
 			setProperty(SOF_LEVEL_KEY, m, 32);
 		}
 	}
+	return next;
 }
 
 void VoodooHDASofEngine::posTimerFired(OSObject *owner, IOTimerEventSource *sender)
@@ -648,6 +719,5 @@ void VoodooHDASofEngine::posTimerFired(OSObject *owner, IOTimerEventSource *send
 
 	if (!self || !self->mRunning)
 		return;
-	self->pollPosition();
-	sender->setTimeoutMS(SOF_ENGINE_POLL_MS);
+	sender->setTimeoutMS(self->pollPosition());
 }

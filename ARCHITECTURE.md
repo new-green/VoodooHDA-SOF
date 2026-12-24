@@ -79,9 +79,10 @@ The order of the lifecycle steps and their undo paths are in `tranc/VoodooHDASof
 | Where | What | Plan |
 |---|---|---|
 | `tests/test-profile-tool.sh` | golden reference profile (independent check against the old fixed indices), every catalog rule, determinism, selection, manifest, compare, matrix | 20.1 V01–V20 |
-| `tests/test-sof-logic.sh` | the driver's lifecycle code against a failing mock: partial init/teardown, start/stop and undo, watchdog cooldown and budget, rule matching | 20.2 L01–L04, L07, L08 |
+| `tests/test-sof-logic.sh` | the driver's lifecycle code against a failing mock: partial init/teardown, start/stop and undo, watchdog cooldown and budget, rule matching, position polling | 20.2 L01–L04, L07, L08 |
 | `tests/test-nhlt.sh` | NHLT bounds, signature stable under irrelevant changes, relevant changes reported | V14, V16, V17 |
 | `tests/test-replay-tool.sh` | the reference recording's original contract | V01 |
+| `tests/test-rnnoise.sh` | the SSE-friendly RNNoise loops give the same bits as the stock v0.1.1 loops | |
 | real hardware, `tools/sof-test/stress.sh` | boot, capture, both devices, mute/volume, long capture, D0i3, watchdog; L05 (two engines), L06 (stop during recovery), L09 (health) need IOKit and are checked here | 20.3 |
 
 Mock and CI results are never reported as hardware results.

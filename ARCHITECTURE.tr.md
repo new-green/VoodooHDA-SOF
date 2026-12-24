@@ -85,9 +85,10 @@ Yaşam döngüsü adımlarının sırası ve geri alma yolları `tranc/VoodooHDA
 | Nerede | Ne | Plan |
 |---|---|---|
 | `tests/test-profile-tool.sh` | golden referans profil (eski sabit numaralarla bağımsız karşılaştırma), her katalog kuralı, belirlenimcilik, seçim, manifest, compare, matris | 20.1 V01–V20 |
-| `tests/test-sof-logic.sh` | sürücünün yaşam döngüsü kodu, hata veren bir mock'a karşı: yarım init/teardown, başlatma/durdurma ve geri alma, bekçinin bekleme süresi ve hakkı, kural eşleştirme | 20.2 L01–L04, L07, L08 |
+| `tests/test-sof-logic.sh` | sürücünün yaşam döngüsü kodu, hata veren bir mock'a karşı: yarım init/teardown, başlatma/durdurma ve geri alma, bekçinin bekleme süresi ve hakkı, kural eşleştirme, konum yoklama | 20.2 L01–L04, L07, L08 |
 | `tests/test-nhlt.sh` | NHLT sınırları, ilgisiz değişikliklerde sabit kalan imza, ilgili değişikliklerin raporlanması | V14, V16, V17 |
 | `tests/test-replay-tool.sh` | referans kaydın özgün sözleşmesi | V01 |
+| `tests/test-rnnoise.sh` | SSE'ye uygun RNNoise döngüleri, özgün v0.1.1 döngüleriyle aynı bitleri veriyor | |
 | gerçek donanım, `tools/sof-test/stress.sh` | boot, kayıt, iki cihaz, sessize alma/ses seviyesi, uzun kayıt, D0i3, bekçi. L05 (iki motor), L06 (kurtarma sırasında durdurma) ve L09 (sağlık) IOKit'e bağlı olduğu için burada kontrol edilir | 20.3 |
 
 Mock ve CI sonuçları hiçbir zaman donanım sonucu olarak sunulmaz.

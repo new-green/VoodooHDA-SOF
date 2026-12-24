@@ -7,9 +7,15 @@ Kernel changes (output verified bit-identical to the stock library on a DMIC rec
     sin/cos (Taylor; only for the one-time FFT twiddles / window / DCT tables);
     FFT state comes from a static arena (rnnk_alloc), nothing is freed
   - 16 KB kernel stack: all large locals and the VLAs in pitch.c / celt_lpc.c are
-    static (single instance, the caller serializes); deepest call chain ~2 KB
+    static (single instance, the caller serializes); deepest call chain ~2.5 KB
   - GRU states inline in DenoiseState instead of calloc; rnnoise_create/destroy,
     rnn_reader.c (FILE model loading), the TRAINING main() and stdio removed
   - band gains can be floored (rnnk_gain_floor, the "strength" slider: floor
     10^(-0.02 * %), 100 % = 0 = stock behaviour); applied after the gain smoothing
+  - rnn.c: compute_dense/compute_gru add one input to all neurons at a time instead of one
+    neuron at a time (the weights are stored that way), so the compiler can use SSE; same
+    additions in the same order, bit-identical (tests/test-rnnoise.sh). build-kext.sh passes
+    -mimplicit-float for these files, or -mkernel would keep the loops scalar
+  - the caller flushes denormals (MXCSR FTZ/DAZ) around rnnk_process: fading states after
+    digital silence made it several times slower
   - wrapper API: rnnoise_kern.h (rnnk_init / rnnk_set_floor / rnnk_reset / rnnk_process)

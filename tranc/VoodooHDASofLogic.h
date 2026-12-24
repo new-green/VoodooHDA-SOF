@@ -154,4 +154,19 @@ static inline SofWatchAction sofWatchDecide(uint64_t nowNs, uint64_t lastNs, UIn
 	return kSofWatchRun;
 }
 
+/*
+ * Position poll: when to look again. Only the ring wrap needs a time stamp, so poll slowly (maxMs:
+ * a freeze or a restarted stream is still noticed in time) and every minMs from guardMs before the
+ * wrap on. The reported position can be behind the real one by up to one step of the DMA; with a
+ * guard of at least one DMA period the wrap is still caught at most minMs late.
+ */
+static inline UInt32 sofNextPollMs(UInt32 frame, UInt32 ringFrames, UInt32 rateHz, UInt32 minMs, UInt32 maxMs,
+				   UInt32 guardMs)
+{
+	UInt32 toWrap = (UInt32)((uint64_t)(ringFrames - frame % ringFrames) * 1000 / rateHz);
+	if (toWrap < guardMs + minMs)
+		return minMs;
+	return toWrap - guardMs > maxMs ? maxMs : toWrap - guardMs;
+}
+
 #endif /* _VOODOO_HDA_SOF_LOGIC_H */

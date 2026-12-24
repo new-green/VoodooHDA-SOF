@@ -16,7 +16,9 @@ class VoodooHDASof;
 class IOAudioStream;
 class IOAudioControl;
 
-#define SOF_ENGINE_POLL_MS		5
+#define SOF_ENGINE_POLL_MS		5	/* shortest wait: a wrap gets its time stamp at most this late */
+#define SOF_ENGINE_POLL_MAX_MS		50	/* longest wait, far from the wrap (sofNextPollMs) */
+#define SOF_ENGINE_POLL_GUARD_MS	25	/* short waits from here to the wrap: more than one DMA period (21.3 ms) */
 #define SOF_POLL_MAX_WRAPS		8	/* more in one poll (2.7 s) = position jumped, not a late poll */
 #define SOF_ENGINE_INPUT_OFFSET		512	/* frames the HAL stays behind the DMA write position */
 
@@ -48,7 +50,7 @@ enum { kSofNrOff = 0, kSofNrLight = 1, kSofNrStrong = 2 };
 #define SOF_GATE_FALL			0.85f	/* closing: at most -1.4 dB per 10 ms block */
 #define SOF_LEVEL_VAD			0.6f	/* RNNoise voice probability that counts as speech */
 #define SOF_LEVEL_DECAY			0.05f	/* speech level peak hold falls 5 dB/s */
-#define SOF_LEVEL_PUBLISH_POLLS		50	/* 250 ms */
+#define SOF_LEVEL_PUBLISH_MS		250
 
 class VoodooHDASofEngine : public IOAudioEngine
 {
@@ -92,6 +94,7 @@ private:
 	UInt32 mNrInPos;		/* ring frame of the next input frame to feed */
 	UInt32 mNrBlockStart;		/* ring frame of mNrIn[0] */
 	UInt32 mNrFill;
+	SInt16 *mNrRaw;			/* RNNK_FRAME ring frames, copied out of the uncached DMA buffer */
 	float *mNrIn;			/* RNNK_FRAME mono input frames */
 	float *mNrBlk;			/* RNNK_FRAME output frames */
 	float *mNrOut;			/* SOF_RING_FRAMES mono output, ring positions */
@@ -99,6 +102,8 @@ private:
 	UInt32 mNrSkips;		/* forward jumps / overwritten input: skipped ahead */
 	UInt32 mNrBehind;		/* reads entirely inside already denoised frames */
 	UInt32 mNrMaxGap;		/* largest gap denoised in one read */
+	uint64_t mNrTime;		/* time spent in nrConvert since start (abs), and the longest read */
+	uint64_t mNrTimeMax;
 	double mHpX1, mHpX2, mHpY1, mHpY2;	/* 90 Hz high-pass before RNNoise */
 	float mLimGain;				/* peak limiter after RNNoise */
 	UInt32 mLimHits;
@@ -112,12 +117,12 @@ private:
 	UInt32 mGateCut;			/* blocks turned down by 6 dB or more */
 	volatile float mSpeechDb;		/* recent speech level peak, dBFS */
 	UInt32 mLevelPublished;
-	UInt32 mLevelPolls;
+	uint64_t mLevelAt;			/* uptime (abs) of the last SofSpeechLevel check */
 	void nrReset();
 	void nrGate(float vad);
 	void nrConvert(const void *sampleBuf, float *dst, UInt32 firstSampleFrame, UInt32 numSampleFrames);
 
-	void pollPosition();
+	UInt32 pollPosition();			/* returns the ms until the next poll */
 	bool createControls();
 	void nrFeed(const SInt16 *ring, UInt32 endFrame);
 	static IOReturn volumeChanged(OSObject *target, IOAudioControl *control, SInt32 oldValue, SInt32 newValue);

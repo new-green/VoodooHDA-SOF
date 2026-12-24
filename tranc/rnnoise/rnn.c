@@ -75,22 +75,32 @@ static OPUS_INLINE float relu(float x)
    return x < 0 ? 0 : x;
 }
 
+/*
+ * Kernel port: the weights are stored input-major (all neurons of input j next to each other), but
+ * the stock loops walked them neuron by neuron, one cache line per weight. Here every input is
+ * added to all neurons at once, which the compiler turns into SSE. Each neuron still adds the same
+ * products in the same order, so the result is bit-identical (tests/test-rnnoise.sh).
+ */
+static OPUS_INLINE void add_input(float *__restrict sum, const rnn_weight *__restrict w, float x, int n)
+{
+   int i;
+   for (i=0;i<n;i++)
+      sum[i] += w[i]*x;
+}
+
 static void compute_dense(const DenseLayer *layer, float *output, const float *input)
 {
    int i, j;
    int N, M;
-   int stride;
+   static float sum[MAX_NEURONS];
    M = layer->nb_inputs;
    N = layer->nb_neurons;
-   stride = N;
    for (i=0;i<N;i++)
-   {
-      /* Compute update gate. */
-      float sum = layer->bias[i];
-      for (j=0;j<M;j++)
-         sum += layer->input_weights[j*stride + i]*input[j];
-      output[i] = WEIGHTS_SCALE*sum;
-   }
+      sum[i] = layer->bias[i];
+   for (j=0;j<M;j++)
+      add_input(sum, layer->input_weights + j*N, input[j], N);
+   for (i=0;i<N;i++)
+      output[i] = WEIGHTS_SCALE*sum[i];
    if (layer->activation == ACTIVATION_SIGMOID) {
       for (i=0;i<N;i++)
          output[i] = sigmoid_approx(output[i]);
@@ -110,48 +120,42 @@ static void compute_gru(const GRULayer *gru, float *state, const float *input)
    int i, j;
    int N, M;
    int stride;
+   /* [0,N) update gate, [N,2N) reset gate, [2N,3N) output: the layout of the weights */
+   static float sum[3*MAX_NEURONS];
    static float z[MAX_NEURONS];
    static float r[MAX_NEURONS];
-   static float h[MAX_NEURONS];
+   float *h = sum + 2*gru->nb_neurons;
    M = gru->nb_inputs;
    N = gru->nb_neurons;
    stride = 3*N;
+   for (i=0;i<stride;i++)
+      sum[i] = gru->bias[i];
+   for (j=0;j<M;j++)
+      add_input(sum, gru->input_weights + j*stride, input[j], stride);
+   for (j=0;j<N;j++)
+      add_input(sum, gru->recurrent_weights + j*stride, state[j], 2*N);
    for (i=0;i<N;i++)
    {
-      /* Compute update gate. */
-      float sum = gru->bias[i];
-      for (j=0;j<M;j++)
-         sum += gru->input_weights[j*stride + i]*input[j];
-      for (j=0;j<N;j++)
-         sum += gru->recurrent_weights[j*stride + i]*state[j];
-      z[i] = sigmoid_approx(WEIGHTS_SCALE*sum);
+      z[i] = sigmoid_approx(WEIGHTS_SCALE*sum[i]);
+      r[i] = sigmoid_approx(WEIGHTS_SCALE*sum[N + i]);
+   }
+   for (j=0;j<N;j++)
+   {
+      const rnn_weight *__restrict w = gru->recurrent_weights + 2*N + j*stride;
+      float *__restrict hs = h;
+      float sj = state[j], rj = r[j];
+      for (i=0;i<N;i++)
+         hs[i] += w[i]*sj*rj;	/* (w*state)*r, as in the stock code: not w*(state*r) */
    }
    for (i=0;i<N;i++)
    {
-      /* Compute reset gate. */
-      float sum = gru->bias[N + i];
-      for (j=0;j<M;j++)
-         sum += gru->input_weights[N + j*stride + i]*input[j];
-      for (j=0;j<N;j++)
-         sum += gru->recurrent_weights[N + j*stride + i]*state[j];
-      r[i] = sigmoid_approx(WEIGHTS_SCALE*sum);
-   }
-   for (i=0;i<N;i++)
-   {
-      /* Compute output. */
-      float sum = gru->bias[2*N + i];
-      for (j=0;j<M;j++)
-         sum += gru->input_weights[2*N + j*stride + i]*input[j];
-      for (j=0;j<N;j++)
-         sum += gru->recurrent_weights[2*N + j*stride + i]*state[j]*r[j];
-      if (gru->activation == ACTIVATION_SIGMOID) sum = sigmoid_approx(WEIGHTS_SCALE*sum);
-      else if (gru->activation == ACTIVATION_TANH) sum = tansig_approx(WEIGHTS_SCALE*sum);
-      else if (gru->activation == ACTIVATION_RELU) sum = relu(WEIGHTS_SCALE*sum);
+      float o = WEIGHTS_SCALE*h[i];
+      if (gru->activation == ACTIVATION_SIGMOID) o = sigmoid_approx(o);
+      else if (gru->activation == ACTIVATION_TANH) o = tansig_approx(o);
+      else if (gru->activation == ACTIVATION_RELU) o = relu(o);
       else *(int*)0=0;
-      h[i] = z[i]*state[i] + (1-z[i])*sum;
+      state[i] = z[i]*state[i] + (1-z[i])*o;
    }
-   for (i=0;i<N;i++)
-      state[i] = h[i];
 }
 
 #define INPUT_SIZE 42

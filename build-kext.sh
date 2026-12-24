@@ -6,6 +6,7 @@
 #   KEXT_VERSION=3.6.9 ./build-kext.sh
 #   SOF_LANG=tr ./build-kext.sh     # Turkish names for the SOF microphone devices
 #   SOF_PROFILES=hp-probook-440-g9 ./build-kext.sh   # only these profiles (and their firmware) in the kext
+#   JOBS=1 ./build-kext.sh          # compile one file at a time (default: one per CPU)
 #
 # The SOF part comes from the profile catalog sof/profiles.json: every file it names is checked
 # against sof/SHA256SUMS, and sof/profile_tool.py checks the catalog (references, IPC3 contract,
@@ -135,13 +136,33 @@ SOURCES=(
   "VoodooHDASofEngine.cpp|-Wno-deprecated-declarations -Wno-inconsistent-missing-override"
   # RNNoise v0.1.1 (BSD-3-Clause), kernel build: no fast-math (NaN checks), no libm, no VLAs.
   # Upstream code, warnings silenced (-w) to keep our own warnings readable.
-  "rnnoise/denoise.c|-fno-fast-math -fno-math-errno -w"
-  "rnnoise/rnn.c|-fno-fast-math -fno-math-errno -w"
+  # -mimplicit-float: -mkernel turns auto-vectorization off, for code that may run where the FPU must
+  # not be touched. These files are floating point throughout and only run where it is in use anyway;
+  # with SSE loops the noise reduction takes about half the time (same bits, tests/test-rnnoise.sh).
+  "rnnoise/denoise.c|-mimplicit-float -fno-fast-math -fno-math-errno -w"
+  "rnnoise/rnn.c|-mimplicit-float -fno-fast-math -fno-math-errno -w"
   "rnnoise/rnn_data.c|-w"
-  "rnnoise/pitch.c|-fno-fast-math -fno-math-errno -w"
-  "rnnoise/celt_lpc.c|-fno-fast-math -fno-math-errno -w"
-  "rnnoise/kiss_fft.c|-fno-fast-math -fno-math-errno -w"
+  "rnnoise/pitch.c|-mimplicit-float -fno-fast-math -fno-math-errno -w"
+  "rnnoise/celt_lpc.c|-mimplicit-float -fno-fast-math -fno-math-errno -w"
+  "rnnoise/kiss_fft.c|-mimplicit-float -fno-fast-math -fno-math-errno -w"
 )
+
+# The sources are compiled at the same time, at most JOBS at once (default: one per CPU). The messages
+# of each file are kept together and printed in the order of the list; every file is waited for, and
+# one failure fails the build.
+JOBS="${JOBS:-$(sysctl -n hw.ncpu 2>/dev/null || echo 2)}"
+printf '%s' "$JOBS" | grep -Eq '^[1-9][0-9]{0,2}$' || die "JOBS must be a number from 1 to 999"
+pids=(); running=()
+wait_compiles() {
+  local i bad=""
+  [ "${#pids[@]}" -gt 0 ] || return 0
+  for i in "${!pids[@]}"; do
+    wait "${pids[$i]}" || bad="$bad ${running[$i]}"
+    cat "$OBJ/${running[$i]%.*}.log" >&2
+  done
+  pids=(); running=()
+  [ -z "$bad" ] || die "did not compile:$bad"
+}
 
 objs=()
 for entry in "${SOURCES[@]}"; do
@@ -151,9 +172,12 @@ for entry in "${SOURCES[@]}"; do
   if [[ "$f" == *.c ]]; then lang=("${CFLAGS[@]}"); else lang=("${CXXFLAGS[@]}"); fi
   echo "  CC  $f"
   # shellcheck disable=SC2086
-  xcrun clang "${lang[@]}" "${COMMON[@]}" $extra -c "$SRC/$f" -o "$o"
+  xcrun clang "${lang[@]}" "${COMMON[@]}" $extra -c "$SRC/$f" -o "$o" > "${o%.o}.log" 2>&1 &
+  pids+=("$!"); running+=("$f")
   objs+=("$o")
+  [ "${#pids[@]}" -lt "$JOBS" ] || wait_compiles
 done
+wait_compiles
 
 # Embedded SOF firmware: one symbol per unique blob of the catalog, from the checked snapshot
 {

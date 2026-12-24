@@ -9,6 +9,14 @@
 - `tools/sof-test/stress.sh` mikrofonları yalnızca `VoodooHDASofEngine:2` ve `:3` oldukları laptoplarda bulabiliyordu. Bu numara bütün ses motorlarını saydığı için laptoptan laptopa değişiyor. `voodoosofnr=0` ile ham mikrofon gürültü azaltmalı cihaz sanılabiliyordu. Script artık cihazları sürücüye soruyor (`sofctl devices`) ve yalnızca ham cihaz test edildiyse bunu yazıyor. Bildiren: @YangZhou91, #3.
 - `sofctl mute` ve `sofctl nr`, değer ayarlanamasa bile 0 ile çıkıyordu, bu yüzden `stress.sh` bunu fark edemiyordu. Artık 1 ile çıkıyorlar. `tests/test-stress.sh` (14 test, sahte araçlarla) ikisini de sınıyor.
 - `rec` artık cihaz UID'sini de kabul ediyor.
+- Gürültü azaltma, tam sessizlikte (mikrofon sessize alınmışken) konuşmadakinden çok daha fazla işlemci harcıyordu. Sebep, süzgeç hafızasının aşırı küçük (denormal) sayılara inmesiydi. Bu sayılar artık sıfırlanıyor.
+
+### Değişenler
+- Gürültü azaltma yaklaşık üçte bir sürede bitiyor: 10 ms'lik konuşma başına 160 → 54 µs, sessizdeyken 1190 → 40 µs (i7-1260P; sürücü kodu kext'in vektörleştirme kurallarıyla kullanıcı alanında çalıştırıldı, kernel içinde ölçülmedi). Ağ döngüleri ağırlıkları bellekteki sırayla okuyor ve vektörleştiriliyor. Gerçek bir kayıtta ses bit bit aynı, tam sessizlikte fark 1e-36'nın altında. `tests/test-rnnoise.sh` döngüleri özgün olanlarla karşılaştırıyor.
+- Önbelleksiz DMA halkası 2'şer bayt yerine 16'şar bayt okunuyor.
+- Kayıt sırasında her motor DMA konumunu saniyede 200 yerine yaklaşık 36 kez yokluyor; 5 ms'lik sık yoklama yalnızca tampon başa dönerken yapılıyor. Zaman damgaları eskisi kadar doğru.
+- Gürültü azaltmalı motorun "stopped after" log satırı, 10 ms'lik blok başına süreyi ve en uzun okumayı gösteriyor.
+- `build-kext.sh` dosyaları paralel derliyor (tek tek derlemek için `JOBS=1`; çıkan dosya aynı) ve `tests/run-all.sh` bütün testleri aynı anda çalıştırıyor.
 
 ## 3.6.9-sof5 (2026-12-03), deneysel
 

@@ -42,6 +42,9 @@ jobs:
       - name: NHLT parser (bounds, normalized signature)
         run: tests/test-nhlt.sh
 
+      - name: RNNoise loops (same bits as the stock v0.1.1 loops)
+        run: tests/test-rnnoise.sh
+
       - name: Stress script (device selection, no false OK; fake tools)
         run: tests/test-stress.sh
 
@@ -73,6 +76,13 @@ jobs:
           [ "$want" = "$have" ] || { echo "manifest differs"; echo "$want"; echo "$have"; exit 1; }
           nm out/en/VoodooHDA.kext/Contents/MacOS/VoodooHDA | grep -c ' _gSofFw[0-9]*$' | grep -qx "$(python3 -I sof/profile_tool.py firmware sof/profiles.json tranc/VoodooHDASof.h | wc -l | tr -d ' ')"
           python3 -I sof/profile_tool.py matrix sof/profiles.json tranc/VoodooHDASof.h
+
+      - name: Noise reduction is vectorized (the kernel flags turn that off without a word)
+        run: |
+          set -euo pipefail
+          n=$(otool -tvV out/en/VoodooHDA.kext/Contents/MacOS/VoodooHDA | grep -c pmovsxbd || true)
+          echo "$n int8 -> float vector loads"
+          [ "$n" -ge 4 ]
 
       - name: Installer tests (macOS /bin/bash 3.2, fake /Library/Extensions)
         run: /bin/bash tests/test-install-kext.sh out/en/VoodooHDA.kext

@@ -145,6 +145,50 @@ static void watchdog()
 	      sofWatchDecide(10001 * ms, 10000 * ms, max, max, gap, &wait) == kSofWatchLimit);
 }
 
+/* 60 s of a 16384-frame ring whose position moves in steps: worst delay of a wrap's time stamp, and polls/s */
+static void pollRun(UInt32 step, UInt32 startFrame, uint64_t *lateUs, UInt32 *perSecond, bool *all)
+{
+	const UInt32 ring = 16384, rate = 48000;
+	uint64_t us = 0, seen = startFrame / ring;
+	UInt32 polls = 0;
+	*lateUs = 0;
+	*all = true;
+	while (us < 60000000ULL) {
+		uint64_t pos = (startFrame + us * rate / 1000000ULL) / step * step;
+		if (pos / ring != seen) {
+			if (pos / ring != seen + 1)
+				*all = false;
+			seen = pos / ring;
+			/* when the position first showed this wrap */
+			uint64_t shown = (seen * ring + step - 1) / step * step, at = (shown - startFrame) * 1000000ULL / rate;
+			if (us > at && us - at > *lateUs)
+				*lateUs = us - at;
+		}
+		us += (uint64_t)sofNextPollMs((UInt32)(pos % ring), ring, rate, 5, 50, 25) * 1000ULL;
+		polls++;
+	}
+	*perSecond = polls / 60;
+}
+
+static void polling()
+{
+	const UInt32 steps[] = { 1, 48, 192, 512, 1024 };	/* up to one 4 KB DMA period */
+	bool all = true, late = true, few = true;
+	for (UInt32 s = 0; s < sizeof steps / sizeof steps[0]; s++)
+		for (UInt32 start = 0; start < 16384; start += 1021) {
+			uint64_t l; UInt32 n; bool a;
+			pollRun(steps[s], start, &l, &n, &a);
+			all = all && a;
+			late = late && l <= 5100;
+			few = few && n <= 50;
+		}
+	CHECK("poll: every ring wrap is seen, one at a time", all);
+	CHECK("poll: ... at most 5 ms after the position shows it, for any step up to a DMA period", late);
+	CHECK("poll: ... with at most 50 polls per second (it was 200)", few);
+	CHECK("poll: stays between the limits", sofNextPollMs(0, 16384, 48000, 5, 50, 25) == 50 &&
+	      sofNextPollMs(16383, 16384, 48000, 5, 50, 25) == 5 && sofNextPollMs(16384 * 3, 16384, 48000, 5, 50, 25) == 50);
+}
+
 struct Rule { UInt16 vendor, device, subVendor, subDevice; UInt8 revision, flags; UInt16 profile; };
 
 static void matching()
@@ -179,6 +223,7 @@ int main()
 	topology();
 	capture();
 	watchdog();
+	polling();
 	std::printf("\n%d passed, %d failed\n", pass, failed);
 	return failed != 0;
 }
