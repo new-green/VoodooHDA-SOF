@@ -9,10 +9,10 @@
 - `tools/sof-test/stress.sh` mikrofonları yalnızca `VoodooHDASofEngine:2` ve `:3` oldukları laptoplarda bulabiliyordu. Bu numara bütün ses motorlarını saydığı için laptoptan laptopa değişiyor. `voodoosofnr=0` ile ham mikrofon gürültü azaltmalı cihaz sanılabiliyordu. Script artık cihazları sürücüye soruyor (`sofctl devices`) ve yalnızca ham cihaz test edildiyse bunu yazıyor. Bildiren: @YangZhou91, #3.
 - `sofctl mute` ve `sofctl nr`, değer ayarlanamasa bile 0 ile çıkıyordu, bu yüzden `stress.sh` bunu fark edemiyordu. Artık 1 ile çıkıyorlar. `tests/test-stress.sh` (14 test, sahte araçlarla) ikisini de sınıyor.
 - `rec` artık cihaz UID'sini de kabul ediyor.
-- Gürültü azaltma, tam sessizlikte (mikrofon sessize alınmışken) konuşmadakinden çok daha fazla işlemci harcıyordu. Sebep, süzgeç hafızasının aşırı küçük (denormal) sayılara inmesiydi. Bu sayılar artık sıfırlanıyor.
+- Gürültü azaltma, tam sessizlikte (mikrofon sessize alınmışken) konuşmadakinden çok daha fazla işlemci harcayabiliyordu. Sebep, süzgeç hafızasının aşırı küçük (denormal) sayılara inmesiydi: kernel dışında 10 ms'lik bir blok ortalama 5 ms, en kötü 27 ms sürüyordu. Bu sayılar artık sıfırlanıyor (0,15 ms).
 
 ### Değişenler
-- Gürültü azaltma yaklaşık üçte bir sürede bitiyor: 10 ms'lik konuşma başına 160 → 54 µs, sessizdeyken 1190 → 40 µs (i7-1260P; sürücü kodu kext'in vektörleştirme kurallarıyla kullanıcı alanında çalıştırıldı, kernel içinde ölçülmedi). Ağ döngüleri ağırlıkları bellekteki sırayla okuyor ve vektörleştiriliyor. Gerçek bir kayıtta ses bit bit aynı, tam sessizlikte fark 1e-36'nın altında. `tests/test-rnnoise.sh` döngüleri özgün olanlarla karşılaştırıyor.
+- Gürültü azaltma yaklaşık yarı sürede bitiyor: gerçek tempoda 10 ms'lik konuşma başına 0,49 → 0,25 ms (i7-1260P, kernel dışında, kext'in vektörleştirme kurallarıyla). Yeni sürüm HP ProBook 440 G9'da kernel içinde 0,23 ms sürüyor; eski sürüm orada ölçülmedi. Ağ döngüleri ağırlıkları bellekteki sırayla okuyor ve vektörleştiriliyor. Gerçek bir kayıtta ses bit bit aynı, tam sessizlikte fark 1e-36'nın altında. `tests/test-rnnoise.sh` döngüleri özgün olanlarla karşılaştırıyor.
 - Önbelleksiz DMA halkası 2'şer bayt yerine 16'şar bayt okunuyor.
 - Kayıt sırasında her motor DMA konumunu saniyede 200 yerine yaklaşık 36 kez yokluyor; 5 ms'lik sık yoklama yalnızca tampon başa dönerken yapılıyor. Zaman damgaları eskisi kadar doğru.
 - Gürültü azaltmalı motorun "stopped after" log satırı, 10 ms'lik blok başına süreyi ve en uzun okumayı gösteriyor.

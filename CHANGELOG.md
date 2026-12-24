@@ -9,10 +9,10 @@
 - `tools/sof-test/stress.sh` only found the microphones on laptops where they are `VoodooHDASofEngine:2` and `:3`. That number counts all audio engines, so it differs between laptops; with `voodoosofnr=0` the raw microphone could even be taken for the noise-reduced one. The script now asks the driver (`sofctl devices`), and says so when only the raw device was tested. Reported by @YangZhou91 in #3.
 - `sofctl mute` and `sofctl nr` exited with 0 even when the value was not set, so `stress.sh` could not notice it. They now exit with 1. `tests/test-stress.sh` (14 tests, fake tools) covers both.
 - `rec` also accepts a device UID.
-- Noise reduction cost far more CPU on digital silence (a muted microphone) than on speech, because the filter states faded into denormal numbers. They are now flushed to zero.
+- Noise reduction could cost far more CPU on digital silence (a muted microphone) than on speech, because the filter states faded into denormal numbers: outside the kernel, a 10 ms block took 5 ms on average and up to 27 ms. They are now flushed to zero (0.15 ms).
 
 ### Changed
-- Noise reduction takes about a third of the time: 160 → 54 µs per 10 ms of speech, 1190 → 40 µs when muted (i7-1260P, driver code run in user space with the kext's vectorization rules, not measured inside the kernel). The network loops walk the weights in memory order and are vectorized. The sound is bit-identical on a real recording; in digital silence the difference is below 1e-36. `tests/test-rnnoise.sh` compares the loops with the stock ones.
+- Noise reduction takes about half the time: 0.49 → 0.25 ms per 10 ms of speech at the real pace (i7-1260P, outside the kernel, with the kext's vectorization rules). In the kernel the new version takes 0.23 ms on the HP ProBook 440 G9; the old one was not measured there. The network loops walk the weights in memory order and are vectorized. The sound is bit-identical on a real recording; in digital silence the difference is below 1e-36. `tests/test-rnnoise.sh` compares the loops with the stock ones.
 - The uncached DMA ring is read 16 bytes at a time instead of 2.
 - While recording, each engine polls the DMA position about 36 times per second instead of 200, and every 5 ms only around the buffer wrap. Time stamps are as accurate as before.
 - The "stopped after" log line of the noise-reduced engine shows the time per 10 ms block and the longest read.
