@@ -146,6 +146,8 @@ Register düzeni ve sıralar Linux SOF sürücüsünden (`sound/soc/sof/intel/`)
 
 ## Lisanslar ve emeği geçenler
 
+Bu projeye katkıda bulunanlar ve yaptıkları: [THANKS.md](THANKS.md#teşekkürler).
+
 - **VoodooHDA**: BSD 2-Clause, bkz. [LICENSE](LICENSE) ve [README-VoodooHDA.md](README-VoodooHDA.md). © CloverHackyColor, Slice ve VoodooHDA yazarları.
 - **SOF desteği** (`tranc/VoodooHDASof*`): BSD 3-Clause. Linux SOF Intel sürücüsünden uyarlandı. O sürücünün SOF kısımları GPL-2.0-only VEYA BSD-3-Clause olarak çift lisanslıdır, © Intel Corporation. Burada BSD-3-Clause seçeneği kullanıldı.
 - **SOF firmware** (`sof/firmware/sof-adl.ri`): [thesofproject/sof-bin](https://github.com/thesofproject/sof-bin) deposundan değiştirilmemiş ikili dosya, © Intel Corporation ve diğerleri. Bkz. [sof/firmware/LICENCE.Intel](sof/firmware/LICENCE.Intel).

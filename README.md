@@ -146,6 +146,8 @@ The register layout and sequences are ported from the Linux SOF driver (`sound/s
 
 ## Licences and credits
 
+People who contributed to this project, and what they did: [THANKS.md](THANKS.md).
+
 - **VoodooHDA**: BSD 2-Clause, see [LICENSE](LICENSE) and [README-VoodooHDA.md](README-VoodooHDA.md). © CloverHackyColor, Slice and the VoodooHDA authors.
 - **SOF support** (`tranc/VoodooHDASof*`): BSD 3-Clause. Ported from the Linux SOF Intel driver, whose SOF parts are dual-licensed GPL-2.0-only OR BSD-3-Clause, © Intel Corporation. The BSD-3-Clause option is used.
 - **SOF firmware** (`sof/firmware/sof-adl.ri`): unmodified binary from [thesofproject/sof-bin](https://github.com/thesofproject/sof-bin), © Intel Corporation and others. See [sof/firmware/LICENCE.Intel](sof/firmware/LICENCE.Intel).
