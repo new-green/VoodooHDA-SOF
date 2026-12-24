@@ -2,7 +2,9 @@
 
 [English](CHANGELOG.md) | **Türkçe**
 
-## Yayınlanmadı
+## 3.6.9-sof6 (2026-12-24), deneysel
+
+HP ProBook 440 G9'da (i7-1260P, `103c:8977`) test edildi: stres testi hata, donma, IPC-timeout ya da bekçi müdahalesi bırakmadı, hiçbir kayıt yarıda kesilmedi. @YangZhou91, ikinci bir ProBook 440 G9'da (i5-1240P, `103c:8979`) ham mikrofonun aday profille çalıştığını bildirdi. Gürültü azaltma o makinede denenmedi.
 
 ### Düzeltilenler
 - Uykuya geçerken ya da uykudan çıkarken denetleyici reseti başarısız olursa sürücü cihaz kilidini bırakmıyordu ve sonraki uyanış bu kilitte takılabiliyordu. Kilit artık bırakılıyor (@YangZhou91, #3). SOF mikrofonunda uyku/uyanma hâlâ desteklenmiyor.

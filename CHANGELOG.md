@@ -2,7 +2,9 @@
 
 **English** | [Türkçe](CHANGELOG.tr.md)
 
-## Unreleased
+## 3.6.9-sof6 (2026-12-24), experimental
+
+Tested on the HP ProBook 440 G9 (i7-1260P, `103c:8977`): the stress test left no errors, stalls, IPC timeouts or watchdog restarts, and no recording was interrupted. On a second ProBook 440 G9 (i5-1240P, `103c:8979`), @YangZhou91 reports that the raw microphone works with the candidate profile; noise reduction has not been tested there.
 
 ### Fixed
 - If the controller reset failed on the way into or out of sleep, the driver kept its device lock, and the next wake-up could hang on it. The lock is now released (by @YangZhou91, #3). Sleep/wake of the SOF microphone is still not supported.
