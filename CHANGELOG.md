@@ -2,11 +2,14 @@
 
 **English** | [Türkçe](CHANGELOG.tr.md)
 
-## Unreleased
+## 3.6.9-sof7 (2026-12-25), experimental
+
+Tested on the HP ProBook 440 G9 (i7-1260P, `103c:8977`) with the same driver binary: 70 starts and stops, no errors, stalls or watchdog restarts, and no audio from an earlier recording.
 
 ### Added
 - Profile for a second HP ProBook 440 G9 (`103c:8979`), so it needs only `-voodoosof`, no longer `-voodoosofcandidate`. It uses exactly the same firmware and topology as the first one. @YangZhou91 ran the stress test there with noise reduction on: 179 recordings, none failed (#3). Input level, long recordings and sleep/wake were not tested. The profile itself changes no driver code.
-- SofMicBar shows which driver build is running, and the installed one if it is still waiting for a restart. In the terminal: `/Applications/SofMicBar.app/Contents/MacOS/SofMicBar --build`. It works with older kexts too.
+- SofMicBar shows which driver is running: the release (`sof7`), or "own build" with its commit for a self-compiled kext. If another one is installed and waits for a restart, it shows that too. In the terminal: `/Applications/SofMicBar.app/Contents/MacOS/SofMicBar --build`. It recognises the older releases too.
+- `SOF_RELEASE=sof7 ./build-kext.sh` marks the kexts in the release zips. It refuses a changed git tree and builds with only some profiles.
 
 ### Fixed
 - A recording that started shortly after another one with the noise-reduced microphone could begin with up to 49 ms of the old recording. The driver only knew its place in the 341 ms ring buffer, not which lap it was in. It now counts from the start of the capture, and forgets all old audio when the reading jumps.

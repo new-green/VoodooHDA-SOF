@@ -2,11 +2,14 @@
 
 [English](CHANGELOG.md) | **Türkçe**
 
-## Yayınlanmadı
+## 3.6.9-sof7 (2026-12-25), deneysel
+
+HP ProBook 440 G9'da (i7-1260P, `103c:8977`) aynı sürücü dosyasıyla test edildi: 70 başlatma ve durdurmada hata, donma ya da bekçi müdahalesi olmadı, hiçbir kayda öncekinin sesi karışmadı.
 
 ### Eklenenler
 - İkinci bir HP ProBook 440 G9 (`103c:8979`) için profil. Bu laptopta artık yalnızca `-voodoosof` yetiyor, `-voodoosofcandidate` gerekmiyor. Firmware ve topoloji ilkiyle birebir aynı. @YangZhou91 stres testini orada gürültü azaltma açıkken çalıştırdı: 179 kayıt, hiçbiri başarısız olmadı (#3). Giriş seviyesi, uzun kayıt ve uyku/uyanma denenmedi. Profil, sürücü kodunda bir şey değiştirmiyor.
-- SofMicBar hangi sürücü derlemesinin çalıştığını, yeni kurulan bir derleme hâlâ yeniden başlatma bekliyorsa onu da gösteriyor. Terminalde: `/Applications/SofMicBar.app/Contents/MacOS/SofMicBar --build`. Eski kext'lerle de çalışır.
+- SofMicBar hangi sürücünün çalıştığını gösteriyor: release ise adını (`sof7`), kendiniz derlediyseniz "kendi derlemen" ve commit'ini. Başka bir sürüm kurulu ve yeniden başlatma bekliyorsa onu da yazıyor. Terminalde: `/Applications/SofMicBar.app/Contents/MacOS/SofMicBar --build`. Eski release'leri de tanır.
+- `SOF_RELEASE=sof7 ./build-kext.sh`, release ziplerindeki kext'leri işaretler. Git ağacında değişiklik varsa ya da yalnızca bazı profiller seçildiyse derlemez.
 
 ### Düzeltilenler
 - Gürültü azaltmalı mikrofonla, bir kaydın hemen ardından açılan yeni kayıt, eskisinin en fazla 49 ms'lik sesiyle başlayabiliyordu. Sürücü 341 ms'lik halka tamponda yalnızca yerini biliyordu, kaçıncı turda olduğunu bilmiyordu. Artık kaydın başından itibaren sayıyor ve okuma sıçradığında eski sesin tamamını unutuyor.
