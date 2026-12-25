@@ -2,6 +2,11 @@
 
 **English** | [Türkçe](CHANGELOG.tr.md)
 
+## Unreleased
+
+### Added
+- Profile for a second HP ProBook 440 G9 (`103c:8979`), so it needs only `-voodoosof`, no longer `-voodoosofcandidate`. It uses exactly the same firmware and topology as the first one. @YangZhou91 ran the stress test there with noise reduction on: 179 recordings, none failed (#3). Input level, long recordings and sleep/wake were not tested. The driver code has not changed.
+
 ## 3.6.9-sof6 (2026-12-24), experimental
 
 Tested on the HP ProBook 440 G9 (i7-1260P, `103c:8977`): the stress test left no errors, stalls, IPC timeouts or watchdog restarts, and no recording was interrupted. On a second ProBook 440 G9 (i5-1240P, `103c:8979`), @YangZhou91 reports that the raw microphone works with the candidate profile; noise reduction has not been tested there.

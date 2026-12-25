@@ -194,17 +194,20 @@ struct Rule { UInt16 vendor, device, subVendor, subDevice; UInt8 revision, flags
 static void matching()
 {
 	const UInt16 V = 0x8086, D = 0x51c8;
-	const Rule cat[] = {			/* what the catalog generates: HP rule + generic candidate */
+	const Rule cat[] = {			/* what the catalog generates: HP rules + generic candidate */
 		{ V, D, 0x103c, 0x8977, 0, 1, 1 },
+		{ V, D, 0x103c, 0x8979, 0, 1, 2 },
 		{ V, D, 0, 0, 0, 0, 0 },
 	};
 	UInt32 p = 99;
 	CHECK("16.2 reference machine: the subsystem rule wins over the generic one",
-	      sofBestMatch(cat, 2, 2, V, D, 0x103c, 0x8977, 1, &p) == 1 && p == 1);
+	      sofBestMatch(cat, 3, 3, V, D, 0x103c, 0x8977, 1, &p) == 1 && p == 1);
+	CHECK("16.2 second tested machine: its own rule, not the generic one",
+	      sofBestMatch(cat, 3, 3, V, D, 0x103c, 0x8979, 1, &p) == 1 && p == 2);
 	CHECK("16.2 other subsystem: falls back to the generic (candidate) profile",
-	      sofBestMatch(cat, 2, 2, V, D, 0x1028, 0x0b1a, 1, &p) == 1 && p == 0);
-	CHECK("V15 unknown device: no profile, SOF is not started", sofBestMatch(cat, 2, 2, V, 0xa0c8, 0, 0, 0, &p) == 0);
-	CHECK("V15 IPC4 device id: no profile", sofBestMatch(cat, 2, 2, V, 0x7f50, 0x17aa, 0x3e17, 0, &p) == 0);
+	      sofBestMatch(cat, 3, 3, V, D, 0x1028, 0x0b1a, 1, &p) == 1 && p == 0);
+	CHECK("V15 unknown device: no profile, SOF is not started", sofBestMatch(cat, 3, 3, V, 0xa0c8, 0, 0, 0, &p) == 0);
+	CHECK("V15 IPC4 device id: no profile", sofBestMatch(cat, 3, 3, V, 0x7f50, 0x17aa, 0x3e17, 0, &p) == 0);
 	const Rule amb[] = { { V, D, 0, 0, 0, 0, 0 }, { V, D, 0, 0, 0, 0, 1 } };
 	CHECK("V13 two equally specific rules, two profiles: ambiguous", sofBestMatch(amb, 2, 2, V, D, 1, 2, 0, &p) == 2);
 	const Rule same[] = { { V, D, 0, 0, 0, 0, 0 }, { V, D, 0, 0, 0, 0, 0 } };

@@ -2,6 +2,11 @@
 
 [English](CHANGELOG.md) | **Türkçe**
 
+## Yayınlanmadı
+
+### Eklenenler
+- İkinci bir HP ProBook 440 G9 (`103c:8979`) için profil. Bu laptopta artık yalnızca `-voodoosof` yetiyor, `-voodoosofcandidate` gerekmiyor. Firmware ve topoloji ilkiyle birebir aynı. @YangZhou91 stres testini orada gürültü azaltma açıkken çalıştırdı: 179 kayıt, hiçbiri başarısız olmadı (#3). Giriş seviyesi, uzun kayıt ve uyku/uyanma denenmedi. Sürücü kodu değişmedi.
+
 ## 3.6.9-sof6 (2026-12-24), deneysel
 
 HP ProBook 440 G9'da (i7-1260P, `103c:8977`) test edildi: stres testi hata, donma, IPC-timeout ya da bekçi müdahalesi bırakmadı, hiçbir kayıt yarıda kesilmedi. @YangZhou91, ikinci bir ProBook 440 G9'da (i5-1240P, `103c:8979`) ham mikrofonun aday profille çalıştığını bildirdi. Gürültü azaltma o makinede denenmedi.

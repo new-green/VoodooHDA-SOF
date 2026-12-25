@@ -63,11 +63,13 @@ for c, i in (('switch', 9), ('volume', 10)):
 PY
 )
 mine=$(awk '$1=="op"{print $2, $3, $NF} $1=="control"{print $2, $3, $NF}' "$GOLD")
+out=$(python3 -I "$TOOL" golden "$T/sof/profiles.json" "$HDR" hp-probook-440-g9-8979)
+if [ "$out" = "$(sed -e 's/^profile hp-probook-440-g9$/&-8979/' -e 's/103c:8977$/103c:8979/' "$GOLD")" ]; then ok "the 103c:8979 profile sends exactly the reference data"; else bad "103c:8979 differs from the reference" "$(diff <(echo "$out") "$GOLD")"; fi
 if [ "$legacy" = "$mine" ]; then ok "V01 operations = the driver's old fixed indices (independent computation)"; else bad "V01 legacy mismatch" "$(diff <(echo "$legacy") <(echo "$mine"))"; fi
 grep -q "^firmware sof-adl-v2.2 sha256 $(awk '$2=="firmware/sof-adl.ri"{print $1}' "$SOF/SHA256SUMS") size 525056$" "$GOLD" &&
 	ok "V01 firmware hash and size pinned" || bad "V01 firmware line"
 
-expect "the real catalog passes" 0 "profiles OK: 2 profile(s), 1 platform(s)"
+expect "the real catalog passes" 0 "profiles OK: 3 profile(s), 1 platform(s)"
 
 # ---------------------------------------------------------------- references and identity
 fresh; edit "c['profiles'][0]['firmware'] = 'nope'";                 expect "V02 missing firmware reference" 1 "firmware 'nope' is not in the catalog"
@@ -144,7 +146,7 @@ edit "c['topologies'].append(dict(c['topologies'][0], id='other', replay='other.
 (cd "$T/sof" && shasum -a 256 other.json >> SHA256SUMS)
                                                                     expect "V13 the same rule, two different profiles" 1 "ambiguous"
 fresh; edit "c['profiles'].append(dict(c['profiles'][1], id='p2', label='Twin'))"
-                                                                    expect "the same rule, identical profile data is fine" 0 "profiles OK: 3"
+                                                                    expect "the same rule, identical profile data is fine" 0 "profiles OK: 4"
 fresh; edit "c['unsupported'].append({'pci': '8086:51c8', 'reason': 'x'})"
                                                                     expect "unsupported id that a platform claims" 1 "is a candidate of platform"
 fresh; edit "c['unsupported'].append({'pci': '8086:7f50', 'reason': 'again'})"
@@ -176,7 +178,7 @@ python3 -I "$TOOL" generate "$T/sof/profiles.json" "$HDR" "$T/c.cpp"
 n=$(grep -c 'const unsigned char gSofFw[0-9]*\[\];' "$T/c.cpp")
 [ "$n" = 2 ] && ok "V20 two firmware blobs -> two symbols" || bad "V20 symbols: $n"
 n=$(grep -c 'static const SofTopologyDesc' "$T/c.cpp")
-[ "$n" = 1 ] && ok "V04 three profiles on one topology -> one topology table" || bad "V04 topology tables: $n"
+[ "$n" = 1 ] && ok "V04 four profiles on one topology -> one topology table" || bad "V04 topology tables: $n"
 python3 -I "$TOOL" firmware "$T/sof/profiles.json" "$HDR" --profiles hp-probook-440-g9 > "$T/fw.txt"
 [ "$(wc -l < "$T/fw.txt" | tr -d ' ')" = 1 ] && ok "selected build: only the firmware its profiles use" || bad "selected firmware" "$(cat "$T/fw.txt")"
 m=$(python3 -I "$TOOL" manifest "$T/sof/profiles.json" "$HDR" --profiles hp-probook-440-g9)
@@ -185,9 +187,10 @@ python3 -I -c 'import json,sys; m=json.loads(sys.argv[1]); assert m["selected_pr
 fresh; out=$(python3 -I "$TOOL" check "$T/sof/profiles.json" "$HDR" --profiles nope 2>&1 || true)
 grep -q "no profile 'nope'" <<<"$out" && ok "--profiles with an unknown id refused" || bad "--profiles unknown" "$out"
 grep -q '{ 0x8086U, 0x51c8U, 0x103cU, 0x8977U, 0U, 1U, ' "$T/a.cpp" && grep -q '{ 0x8086U, 0x51c8U, 0x0000U, 0x0000U, 0U, 0U, ' "$T/a.cpp" &&
+	grep -q '{ 0x8086U, 0x51c8U, 0x103cU, 0x8979U, 0U, 1U, ' "$T/a.cpp" &&
 	grep -q '{ 0U, 20U }, { 20U, 1U }, { 21U, 1U }, { 22U, 1U }, { 23U, 1U }, { 24U, 8U }, 9U, 10U' "$T/a.cpp" &&
 	grep -q '0x7f50U, "Arrow Lake' "$T/a.cpp" &&
-	ok "generated tables: subsystem + generic rule, spans/controls as before, unsupported list" || bad "generated tables" "$(grep -n 'kTopo0 =\|0x51c8\|7f50' "$T/a.cpp")"
+	ok "generated tables: subsystem rules + generic rule, spans/controls as before, unsupported list" || bad "generated tables" "$(grep -n 'kTopo0 =\|0x51c8\|7f50' "$T/a.cpp")"
 
 # ---------------------------------------------------------------- compare (plan 18.1)
 fresh
@@ -204,7 +207,8 @@ grep -q "same shape, 1 message(s) differ: #3 CONFIG" <<<"$out" && grep -q "resul
 	ok "compare: one DMIC config byte differs -> reported, new topology needed" || bad "compare differs" "$out"
 out=$(python3 -I "$TOOL" matrix "$T/sof/profiles.json" "$HDR")
 grep -q '| HP ProBook 440 G9 | 8086:51c8 subsystem 103c:8977 | reference-tested | 2.2.0 (3:22:1) | 26.7.3 | yes' <<<"$out" &&
-	ok "support matrix row for the reference device" || bad "matrix" "$out"
+	grep -q '| 8086:51c8 subsystem 103c:8979 | reference-tested | 2.2.0 (3:22:1) | 26.7.3 | yes | yes | partial | yes | untested |' <<<"$out" &&
+	ok "support matrix rows for the tested devices" || bad "matrix" "$out"
 
 echo
 echo "$pass passed, $failed failed"

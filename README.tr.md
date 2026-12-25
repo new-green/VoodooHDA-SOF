@@ -8,7 +8,7 @@ Bu [VoodooHDA](https://github.com/CloverHackyColor/VoodooHDA) fork'u, **yeni Int
 
 Alder Lake ve diğer yeni Intel laptoplarda dahili mikrofonlar HDA ses kodeğine bağlı değildir. Ses DSP'sinin (Intel cAVS / Sound Open Firmware) arkasındadırlar. AppleALC ve normal VoodooHDA onları göremez, bu yüzden macOS'ta dahili mikrofon hiç yokmuş gibi görünür. Bu fork, Intel'in SOF firmware'ini VoodooHDA'nın içinden DSP üzerinde başlatır, DMIC hattını Linux'un yaptığı şekilde kurar ve mikrofonu normal bir CoreAudio giriş cihazı olarak yayınlar.
 
-> **Durum: deneysel.** Tek bir makinede geliştirildi ve test edildi: **HP ProBook 440 G9 (Alder Lake-P, PCI 8086:51C8), macOS Tahoe 26.7**. Bu makinede Linux'takiyle aynı kalitede kayıt alıyor. Başka hiçbir şey test edilmedi. Bu bir çekirdek eklentisi (kext) olduğu için bir hata kernel panic'e yol açabilir. Geri dönebileceğiniz çalışan bir EFI/kext saklayın.
+> **Durum: deneysel.** **HP ProBook 440 G9 (Alder Lake-P, PCI 8086:51C8), macOS Tahoe 26.7** üzerinde geliştirildi ve orada Linux'takiyle aynı kalitede kayıt alıyor. İşlemcisi ve subsystem kimliği farklı ikinci bir ProBook 440 G9, macOS 26.7'de stres testini geçti (bkz. [Desteklenen donanım](#desteklenen-donanım)). Başka hiçbir şey test edilmedi. Bu bir çekirdek eklentisi (kext) olduğu için bir hata kernel panic'e yol açabilir. Geri dönebileceğiniz çalışan bir EFI/kext saklayın.
 
 ## Özellikler
 
@@ -42,6 +42,7 @@ Alder Lake ve diğer yeni Intel laptoplarda dahili mikrofonlar HDA ses kodeğine
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Other Alder Lake-P laptops (2-ch DMIC) | 8086:51c8 | candidate | 2.2.0 (3:22:1) | - | - | - | - | - | - | - | - | - |
 | HP ProBook 440 G9 | 8086:51c8 subsystem 103c:8977 | reference-tested | 2.2.0 (3:22:1) | 26.7.3 | yes | yes | yes | yes | yes | yes | no | experimental |
+| HP ProBook 440 G9 (103c:8979) | 8086:51c8 subsystem 103c:8979 | reference-tested | 2.2.0 (3:22:1) | 26.7.3 | yes | yes | partial | yes | untested | yes | untested | untested |
 | - | 8086:7e28 | unsupported | - | - | - | - | - | - | - | - | - | - |
 | - | 8086:7f50 | unsupported | - | - | - | - | - | - | - | - | - | - |
 | - | 8086:a828 | unsupported | - | - | - | - | - | - | - | - | - | - |
@@ -56,7 +57,7 @@ Laptop nasıl eklenir: [ADDING-HARDWARE.tr.md](ADDING-HARDWARE.tr.md). Eşleşti
 
 | Nesil | DSP / IPC | Durum |
 |---|---|---|
-| Alder Lake (12. nesil), örn. PCI `51C8` | cAVS 2.5, IPC3 | test makinesinde **çalışıyor** |
+| Alder Lake (12. nesil), örn. PCI `51C8` | cAVS 2.5, IPC3 | test edilen iki laptopta **çalışıyor** |
 | Tiger Lake, Raptor Lake | cAVS 2.5, IPC3 | yakın ama test edilmedi: farklı firmware dosyası ve PCI kimlikleri |
 | Meteor Lake, Arrow Lake, Lunar Lake (örn. `7F50`) | ACE, yalnızca IPC4 | **desteklenmiyor** |
 

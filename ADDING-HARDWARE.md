@@ -20,7 +20,7 @@ Find your audio controller's PCI ID: on macOS `ioreg -rxc IOPCIDevice -d1 | grep
 
 ### 2. Alder Lake-P (`51C8`): try the candidate profile
 
-Laptops with `51C8` but another subsystem ID than the tested HP get the HP data as the `candidate` profile `adl-p-generic-2ch`. Install the kext as in the README, add **`-voodoosofcandidate`** next to `-voodoosof` in boot-args, reboot, then:
+Laptops with `51C8` whose subsystem ID is not in the [supported-hardware table](README.md#supported-hardware) get the HP data as the `candidate` profile `adl-p-generic-2ch`. Install the kext as in the README, add **`-voodoosofcandidate`** next to `-voodoosof` in boot-args, reboot, then:
 
 ```sh
 ioreg -l -w0 | grep -o '"SofMatch" = {[^}]*}'

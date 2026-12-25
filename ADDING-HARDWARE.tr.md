@@ -22,7 +22,7 @@ Ses denetleyicinizin PCI kimliğini bulun:
 
 ### 2. Alder Lake-P (`51C8`): aday profili deneyin
 
-`51C8` olan ama subsystem kimliği test edilen HP'den farklı laptoplar, HP'nin verisini `adl-p-generic-2ch` adlı `candidate` profil olarak alır. Kext'i README'deki gibi kurun. boot-args'ta `-voodoosof` yanına **`-voodoosofcandidate`** ekleyin, yeniden başlatın ve şunları çalıştırın:
+`51C8` olan ama subsystem kimliği [desteklenen donanım tablosunda](README.tr.md#desteklenen-donanım) bulunmayan laptoplar, HP'nin verisini `adl-p-generic-2ch` adlı `candidate` profil olarak alır. Kext'i README'deki gibi kurun. boot-args'ta `-voodoosof` yanına **`-voodoosofcandidate`** ekleyin, yeniden başlatın ve şunları çalıştırın:
 
 ```sh
 ioreg -l -w0 | grep -o '"SofMatch" = {[^}]*}'
