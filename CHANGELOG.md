@@ -6,6 +6,7 @@
 
 ### Added
 - Profile for a second HP ProBook 440 G9 (`103c:8979`), so it needs only `-voodoosof`, no longer `-voodoosofcandidate`. It uses exactly the same firmware and topology as the first one. @YangZhou91 ran the stress test there with noise reduction on: 179 recordings, none failed (#3). Input level, long recordings and sleep/wake were not tested. The profile itself changes no driver code.
+- SofMicBar shows which driver build is running, and the installed one if it is still waiting for a restart. In the terminal: `/Applications/SofMicBar.app/Contents/MacOS/SofMicBar --build`. It works with older kexts too.
 
 ### Fixed
 - A recording that started shortly after another one with the noise-reduced microphone could begin with up to 49 ms of the old recording. The driver only knew its place in the 341 ms ring buffer, not which lap it was in. It now counts from the start of the capture, and forgets all old audio when the reading jumps.

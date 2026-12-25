@@ -7,6 +7,7 @@
 // microphone devices in sync); macOS Sound settings has no input mute button.
 import AppKit
 import IOKit
+import IOKit.kext
 import CoreAudio
 import Carbon.HIToolbox
 
@@ -45,6 +46,69 @@ func readNumber(_ key: String) -> Int? {
 }
 
 func readStrength() -> Int? { readNumber(kKey) }
+
+// ---- which driver build is running ----
+// The kernel reports the UUID of the loaded kext; the build label ("VoodooSofBuild", commit + language) is
+// only in Info.plist on disk. Same UUID = the installed kext is the running one. After an update without a
+// restart they differ: the label of the running one is then the one remembered from before.
+let kKextID = "org.voodoo.driver.VoodooHDA"
+let kKextPath = "/Library/Extensions/VoodooHDA.kext"
+let kBuildDefaultsKey = "runningBuild"		// [uuid, name]
+
+struct Build { let uuid: String; let name: String }
+
+func hex(_ d: Data) -> String { d.map { String(format: "%02X", $0) }.joined() }
+
+func loadedBuild() -> (uuid: String, version: String)? {
+    let keys = ["OSBundleUUID", "CFBundleVersion"] as CFArray
+    guard let all = KextManagerCopyLoadedKextInfo([kKextID] as CFArray, keys)?.takeRetainedValue() as? [String: Any],
+          let k = all[kKextID] as? [String: Any], let u = k["OSBundleUUID"] as? Data else { return nil }
+    return (hex(u), k["CFBundleVersion"] as? String ?? "?")
+}
+
+// LC_UUID of a thin 64-bit Mach-O file
+func machoUUID(_ d: Data) -> String? {
+    func u32(_ o: Int) -> Int? {
+        o >= 0 && o + 4 <= d.count ? (0..<4).reduce(0) { $0 | Int(d[d.startIndex + o + $1]) << (8 * $1) } : nil
+    }
+    guard u32(0) == 0xFEEDFACF, let n = u32(16) else { return nil }
+    var o = 32
+    for _ in 0..<n {
+        guard let cmd = u32(o), let size = u32(o + 4), size >= 8 else { return nil }
+        if cmd == 0x1B, size >= 24, o + 24 <= d.count { return hex(d.subdata(in: d.startIndex + o + 8 ..< d.startIndex + o + 24)) }
+        o += size
+    }
+    return nil
+}
+
+func installedBuild(_ path: String = kKextPath) -> Build? {
+    guard let info = NSDictionary(contentsOfFile: path + "/Contents/Info.plist"),
+          let exe = info["CFBundleExecutable"] as? String,
+          let bin = try? Data(contentsOf: URL(fileURLWithPath: path + "/Contents/MacOS/" + exe), options: .mappedIfSafe),
+          let uuid = machoUUID(bin) else { return nil }
+    let version = info["CFBundleVersion"] as? String ?? "?"
+    let label = info["VoodooSofBuild"] as? String
+    return Build(uuid: uuid, name: label.map { "\(version) (\($0))" } ?? version)
+}
+
+// menu lines: the running build, and the installed one if that is another
+func buildLines(loaded: (uuid: String, version: String)?, installed: Build?, remembered: Build?) -> (running: String, waiting: String?) {
+    let wait = installed.map { L("Kurulu, yeniden başlatma bekliyor: ", "Installed, waiting for a restart: ") + $0.name }
+    guard let l = loaded else {		// not approved yet, or no restart since the install: just say what is there
+        return (L("Sürücü çalışmıyor", "Driver not running"), installed.map { L("Kurulu: ", "Installed: ") + $0.name })
+    }
+    let run = L("Çalışan sürücü: ", "Running driver: ")
+    if let i = installed, i.uuid == l.uuid { return (run + i.name, nil) }
+    if let r = remembered, r.uuid == l.uuid { return (run + r.name, wait) }
+    return (run + l.version + " (" + L("derleme ", "build ") + l.uuid.prefix(8) + ")", wait)
+}
+
+func currentBuildLines() -> (running: String, waiting: String?) {
+    let loaded = loadedBuild(), installed = installedBuild()
+    if let l = loaded, let i = installed, i.uuid == l.uuid { UserDefaults.standard.set([i.uuid, i.name], forKey: kBuildDefaultsKey) }
+    let r = UserDefaults.standard.stringArray(forKey: kBuildDefaultsKey) ?? []
+    return buildLines(loaded: loaded, installed: installed, remembered: r.count == 2 ? Build(uuid: r[0], name: r[1]) : nil)
+}
 
 // CoreAudio devices published by VoodooHDASofEngine (raw + noise-reduced)
 func sofDevices() -> [AudioDeviceID] {
@@ -132,6 +196,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let gateSlider = NSSlider(value: 0, minValue: 0, maxValue: Double(kGateMax - kGateMin + 1), target: nil, action: nil)
     let gateLabel = NSTextField(labelWithString: "")
     let levelLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    let buildLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    let waitingLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     var levelTimer: Timer?
     var lastGateSent = -1
     let statusLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
@@ -210,6 +276,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(hotKeyItem)
         loginItem.target = self
         menu.addItem(loginItem)
+        menu.addItem(.separator())
+        for i in [buildLine, waitingLine] { i.isEnabled = false; menu.addItem(i) }
+        refreshBuild()
+        menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: L("Çık", "Quit"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         menu.delegate = self
         item.menu = menu
@@ -314,8 +384,15 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         loginItem.state = FileManager.default.fileExists(atPath: agentPath) ? .on : .off
     }
 
+    func refreshBuild() {
+        let b = currentBuildLines()
+        buildLine.title = b.running
+        waitingLine.title = b.waiting ?? ""
+        waitingLine.isHidden = b.waiting == nil
+    }
+
     func menuWillOpen(_ m: NSMenu) {
-        refreshStatus(); refreshMute()
+        refreshStatus(); refreshMute(); refreshBuild()
         let t = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in self?.refreshLevel() }
         RunLoop.main.add(t, forMode: .common)		// menus track in their own run loop mode
         levelTimer = t
@@ -353,6 +430,13 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         refreshStatus()
     }
+}
+
+if CommandLine.arguments.contains("--build") {		// for bug reports: the same lines in the terminal
+    let b = currentBuildLines()
+    print(b.running)
+    if let w = b.waiting { print(w) }
+    exit(0)
 }
 
 let app = NSApplication.shared

@@ -6,6 +6,7 @@
 
 ### Eklenenler
 - İkinci bir HP ProBook 440 G9 (`103c:8979`) için profil. Bu laptopta artık yalnızca `-voodoosof` yetiyor, `-voodoosofcandidate` gerekmiyor. Firmware ve topoloji ilkiyle birebir aynı. @YangZhou91 stres testini orada gürültü azaltma açıkken çalıştırdı: 179 kayıt, hiçbiri başarısız olmadı (#3). Giriş seviyesi, uzun kayıt ve uyku/uyanma denenmedi. Profil, sürücü kodunda bir şey değiştirmiyor.
+- SofMicBar hangi sürücü derlemesinin çalıştığını, yeni kurulan bir derleme hâlâ yeniden başlatma bekliyorsa onu da gösteriyor. Terminalde: `/Applications/SofMicBar.app/Contents/MacOS/SofMicBar --build`. Eski kext'lerle de çalışır.
 
 ### Düzeltilenler
 - Gürültü azaltmalı mikrofonla, bir kaydın hemen ardından açılan yeni kayıt, eskisinin en fazla 49 ms'lik sesiyle başlayabiliyordu. Sürücü 341 ms'lik halka tamponda yalnızca yerini biliyordu, kaçıncı turda olduğunu bilmiyordu. Artık kaydın başından itibaren sayıyor ve okuma sıçradığında eski sesin tamamını unutuyor.
