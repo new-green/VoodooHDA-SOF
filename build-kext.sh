@@ -7,6 +7,8 @@
 #   SOF_LANG=tr ./build-kext.sh     # Turkish names for the SOF microphone devices
 #   SOF_PROFILES=hp-probook-440-g9 ./build-kext.sh   # only these profiles (and their firmware) in the kext
 #   JOBS=1 ./build-kext.sh          # compile one file at a time (default: one per CPU)
+#   SOF_RELEASE=sof7 ./build-kext.sh   # only for the zips of a GitHub release: SofMicBar then shows "sof7"
+#                                   # instead of "own build"; needs a clean git tree and all profiles
 #
 # The SOF part comes from the profile catalog sof/profiles.json: every file it names is checked
 # against sof/SHA256SUMS, and sof/profile_tool.py checks the catalog (references, IPC3 contract,
@@ -31,6 +33,7 @@ KEXT_VERSION="${KEXT_VERSION:-3.6.9}"
 SOF_LANG="${SOF_LANG:-en}"
 SOFDIR="${SOFDIR:-$ROOT/sof}"
 SOF_PROFILES="${SOF_PROFILES:-}"
+SOF_RELEASE="${SOF_RELEASE:-}"
 MIN_OS=10.13
 
 die() { echo "error: $*" >&2; exit 1; }
@@ -46,6 +49,11 @@ fi
 # ---------------------------------------------------------------- preflight
 case "$SOF_LANG" in en) LANGDEF=0 ;; tr) LANGDEF=1 ;; *) die "SOF_LANG must be en or tr" ;; esac
 PSEL=()
+if [ -n "$SOF_RELEASE" ]; then
+	printf '%s' "$SOF_RELEASE" | grep -Eq '^sof[1-9][0-9]*$' || die "SOF_RELEASE must look like sof7"
+	[ -z "$SOF_PROFILES" ] || die "a release has all profiles: SOF_RELEASE and SOF_PROFILES do not go together"
+	[ -z "$(cd "$ROOT" && git status --porcelain 2>&1)" ] || die "SOF_RELEASE needs a git checkout without changes"
+fi
 if [ -n "$SOF_PROFILES" ]; then
 	printf '%s' "$SOF_PROFILES" | grep -Eq '^[a-z0-9][a-z0-9.-]*(,[a-z0-9][a-z0-9.-]*)*$' ||
 		die "SOF_PROFILES must be profile ids separated by commas"
@@ -248,6 +256,7 @@ else
   BUILD_ID=nogit
 fi
 /usr/libexec/PlistBuddy -c "Add :VoodooSofBuild string $BUILD_ID-$SOF_LANG" "$P"
+[ -z "$SOF_RELEASE" ] || /usr/libexec/PlistBuddy -c "Add :VoodooSofRelease string $SOF_RELEASE" "$P"
 # what the kext carries (plan 18.3 / V20): CI compares it with profile_tool.py manifest
 plutil -insert VoodooSofCatalog -string "$(cat "$WORK/manifest.json")" "$P" || die "cannot record the profile manifest"
 if grep -Eq '\$\(|\$\{' "$P"; then die "unsubstituted variable in Info.plist"; fi
@@ -273,6 +282,7 @@ codesign -v "$KEXT" 2>/dev/null || die "codesign verification failed"
   echo "min macOS:     $MIN_OS (deployment target only; tested on macOS 26 Tahoe)"
   echo "language:      $SOF_LANG"
   echo "driver commit: $BUILD_ID"
+  echo "release:       ${SOF_RELEASE:-no (own build)}"
   echo "selection:     ${SOF_PROFILES:-all profiles}"
   cat "$WORK/inventory"
   echo "kext binary:   sha256 $(shasum -a 256 "$EXE" | awk '{print $1}')"

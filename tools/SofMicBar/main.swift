@@ -48,14 +48,33 @@ func readNumber(_ key: String) -> Int? {
 func readStrength() -> Int? { readNumber(kKey) }
 
 // ---- which driver build is running ----
-// The kernel reports the UUID of the loaded kext; the build label ("VoodooSofBuild", commit + language) is
-// only in Info.plist on disk. Same UUID = the installed kext is the running one. After an update without a
-// restart they differ: the label of the running one is then the one remembered from before.
+// The kernel reports the UUID of the loaded kext; what it is called is only in Info.plist on disk:
+// "VoodooSofRelease" (sof7, only in the zips of a GitHub release) and "VoodooSofBuild" (commit + language).
+// Same UUID = the installed kext is the running one. After an update without a restart they differ: the
+// name of the running one is then the one remembered from before.
 let kKextID = "org.voodoo.driver.VoodooHDA"
 let kKextPath = "/Library/Extensions/VoodooHDA.kext"
-let kBuildDefaultsKey = "runningBuild"		// [uuid, name]
+let kBuildDefaultsKey = "runningBuild"		// [uuid, version, label, release], "" = none
 
-struct Build { let uuid: String; let name: String }
+// releases from before VoodooSofRelease: commit, UUIDs of the English and the Turkish kext
+let kOldReleases: [(name: String, commit: String, uuids: [String])] = [
+    ("sof1", "a031d40", ["E396EB66569D3C628DAE7CBB27489741", "86C2013A382A34488F8BF87E572D8555"]),
+    ("sof2", "81cb264", ["5F74A30A8B03361D9A587C7B5F6BB47C", "B58844DA8A08348C84BDDF24DE04E8DB"]),
+    ("sof3", "13bbdf1", ["B09B6D96DE5236D1AC3B5207C3502F70", "DE42EDA389A33875A52467D4D4830083"]),
+    ("sof4", "f1f9b49", ["8943DC561FB13E279D246D367126F227", "2C7384EDEC8D3E0680516F03B27D8978"]),
+    ("sof5", "2a3a01a", ["0D5C81905E2636E9982CCFEF2FC2DF81", "2B7BC462A016362595DA797FFFC40082"]),
+    ("sof6", "20c2945", ["4DB415E014693D9D82D8CE75E185967A", "D6C0D26794FB36B7BBDA606ED5BAFE67"]),
+]
+
+struct Build {
+    let uuid: String, version: String
+    var label = "", release = ""
+    var name: String {
+        if !release.isEmpty { return release }
+        if let r = kOldReleases.first(where: { label.hasPrefix($0.commit + "-") && $0.uuids.contains(uuid) }) { return r.name }
+        return label.isEmpty ? version : L("kendi derlemen", "own build") + " (\(label))"
+    }
+}
 
 func hex(_ d: Data) -> String { d.map { String(format: "%02X", $0) }.joined() }
 
@@ -86,9 +105,8 @@ func installedBuild(_ path: String = kKextPath) -> Build? {
           let exe = info["CFBundleExecutable"] as? String,
           let bin = try? Data(contentsOf: URL(fileURLWithPath: path + "/Contents/MacOS/" + exe), options: .mappedIfSafe),
           let uuid = machoUUID(bin) else { return nil }
-    let version = info["CFBundleVersion"] as? String ?? "?"
-    let label = info["VoodooSofBuild"] as? String
-    return Build(uuid: uuid, name: label.map { "\(version) (\($0))" } ?? version)
+    return Build(uuid: uuid, version: info["CFBundleVersion"] as? String ?? "?",
+                 label: info["VoodooSofBuild"] as? String ?? "", release: info["VoodooSofRelease"] as? String ?? "")
 }
 
 // menu lines: the running build, and the installed one if that is another
@@ -105,9 +123,12 @@ func buildLines(loaded: (uuid: String, version: String)?, installed: Build?, rem
 
 func currentBuildLines() -> (running: String, waiting: String?) {
     let loaded = loadedBuild(), installed = installedBuild()
-    if let l = loaded, let i = installed, i.uuid == l.uuid { UserDefaults.standard.set([i.uuid, i.name], forKey: kBuildDefaultsKey) }
+    if let l = loaded, let i = installed, i.uuid == l.uuid {
+        UserDefaults.standard.set([i.uuid, i.version, i.label, i.release], forKey: kBuildDefaultsKey)
+    }
     let r = UserDefaults.standard.stringArray(forKey: kBuildDefaultsKey) ?? []
-    return buildLines(loaded: loaded, installed: installed, remembered: r.count == 2 ? Build(uuid: r[0], name: r[1]) : nil)
+    return buildLines(loaded: loaded, installed: installed,
+                      remembered: r.count == 4 ? Build(uuid: r[0], version: r[1], label: r[2], release: r[3]) : nil)
 }
 
 // CoreAudio devices published by VoodooHDASofEngine (raw + noise-reduced)

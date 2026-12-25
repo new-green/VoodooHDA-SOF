@@ -74,6 +74,8 @@ jobs:
           want=$(python3 -I sof/profile_tool.py manifest sof/profiles.json tranc/VoodooHDASof.h)
           have=$(plutil -extract VoodooSofCatalog raw out/en/VoodooHDA.kext/Contents/Info.plist)
           [ "$want" = "$have" ] || { echo "manifest differs"; echo "$want"; echo "$have"; exit 1; }
+          ! plutil -extract VoodooSofRelease raw out/en/VoodooHDA.kext/Contents/Info.plist >/dev/null 2>&1 ||
+            { echo "a CI build must not call itself a release"; exit 1; }
           nm out/en/VoodooHDA.kext/Contents/MacOS/VoodooHDA | grep -c ' _gSofFw[0-9]*$' | grep -qx "$(python3 -I sof/profile_tool.py firmware sof/profiles.json tranc/VoodooHDASof.h | wc -l | tr -d ' ')"
           python3 -I sof/profile_tool.py matrix sof/profiles.json tranc/VoodooHDASof.h
 
