@@ -167,7 +167,7 @@ bool VoodooHDASofEngine::initHardware(IOService *provider)
 	setSampleRate(&rate);
 	setNumSampleFramesPerBuffer(SOF_DMIC_BUF_SIZE / SOF_DMIC_FRAME_BYTES);
 	setInputSampleOffset(SOF_ENGINE_INPUT_OFFSET);
-	setSampleLatency(SOF_ENGINE_INPUT_OFFSET);
+	setSampleLatency(SOF_ENGINE_INPUT_OFFSET + (mNrMode == kSofNrOff ? 0 : SOF_NR_LATENCY));
 	setClockIsStable(true);
 
 	stream = new IOAudioStream;
@@ -406,14 +406,8 @@ IOReturn VoodooHDASofEngine::performFormatChange(IOAudioStream *, const IOAudioS
 	return kIOReturnSuccess;
 }
 
-/*
- * Feed the denoiser with the ring frames [mNrInPos, endFrame). Input block [s, s+480) comes out
- * (RNNoise adds one frame of delay) at ring positions [s+480, s+960): every output frame then
- * only depends on input that is older than itself, which the HAL never reads ahead of.
- * Latency: +20 ms. Caller holds mNrLock.
- */
-/* Caller holds mNrLock. Fresh start: output ring, filters, limiter and RNNoise state are cleared. */
-void VoodooHDASofEngine::nrReset()
+/* Caller holds mNrLock. Forget all audio (output ring, filters, windows), keep what was learned about the noise. */
+void VoodooHDASofEngine::nrFlush()
 {
 	bzero(mNrOut, SOF_RING_FRAMES * sizeof(float));
 	mNrFill = 0;
@@ -421,6 +415,13 @@ void VoodooHDASofEngine::nrReset()
 	mLimGain = 1.0f;
 	mGateGain = 1.0f;
 	mGateHold = 0;
+	rnnk_flush();
+}
+
+/* Caller holds mNrLock. Fresh start: the RNNoise state is cleared too. */
+void VoodooHDASofEngine::nrReset()
+{
+	nrFlush();
 	rnnk_reset();
 	mNrSync = true;
 }
@@ -487,24 +488,31 @@ void VoodooHDASofEngine::nrGate(float vad)
 	mGateGain = target;
 }
 
-void VoodooHDASofEngine::nrFeed(const SInt16 *ring, UInt32 endFrame)
+/*
+ * Feed the denoiser with the frames [mNrFed, endPos). Input block [s, s+480) comes out (RNNoise adds
+ * one frame of delay) at ring positions [s+480, s+960): every output frame then only depends on input
+ * that is older than itself, which the HAL never reads ahead of. Delay: 20 ms (SOF_NR_LATENCY).
+ * Caller holds mNrLock.
+ */
+void VoodooHDASofEngine::nrFeed(const SInt16 *ring, UInt32 endPos)
 {
 	/* 2nd-order Butterworth high-pass, fc 90 Hz, fs 48 kHz (RBJ cookbook) */
 	const double b0 = 0.991704195577, b1 = -1.983408391154, b2 = 0.991704195577;
 	const double a1 = -1.983339569599, a2 = 0.983477212710;
 
-	UInt32 todo = (endFrame + SOF_RING_FRAMES - mNrInPos) % SOF_RING_FRAMES;
+	UInt32 todo = (endPos - mNrFed) & SOF_POS_MASK;
 
 	while (todo) {
+		UInt32 in = mNrFed % SOF_RING_FRAMES;
 		if (mNrFill == 0)
-			mNrBlockStart = mNrInPos;
+			mNrBlockStart = in;
 		/* a run without a wrap, up to the end of the block or of the input */
 		UInt32 n = RNNK_FRAME - mNrFill;
 		if (n > todo)
 			n = todo;
-		if (n > SOF_RING_FRAMES - mNrInPos)
-			n = SOF_RING_FRAMES - mNrInPos;
-		sofRingRead(mNrRaw, ring + mNrInPos * SOF_DMIC_CHANNELS, n);
+		if (n > SOF_RING_FRAMES - in)
+			n = SOF_RING_FRAMES - in;
+		sofRingRead(mNrRaw, ring + in * SOF_DMIC_CHANNELS, n);
 		for (UInt32 i = 0; i < n; i++) {
 			const SInt16 *f = mNrRaw + i * SOF_DMIC_CHANNELS;
 			double x = 0.5 * ((double)f[0] + (double)f[1]);		/* RNNoise works in 16-bit scale */
@@ -514,7 +522,7 @@ void VoodooHDASofEngine::nrFeed(const SInt16 *ring, UInt32 endFrame)
 			mNrIn[mNrFill + i] = (float)y;
 		}
 		mNrFill += n;
-		mNrInPos = (mNrInPos + n) % SOF_RING_FRAMES;
+		mNrFed = (mNrFed + n) & SOF_POS_MASK;
 		todo -= n;
 		if (mNrFill == RNNK_FRAME) {
 			nrGate(rnnk_process(mNrBlk, mNrIn));
@@ -545,7 +553,9 @@ IOReturn VoodooHDASofEngine::convertInputSamples(const void *sampleBuf, void *de
 	const float scale = 1.0f / 32768.0f;
 
 	/* IOAudioFamily never asks across the buffer end; if it ever did, give silence, not foreign memory */
-	if (firstSampleFrame >= SOF_RING_FRAMES || numSampleFrames > SOF_RING_FRAMES - firstSampleFrame) {
+	/* the same while the watchdog restarts the stream: the ring would only repeat its last 341 ms */
+	if (firstSampleFrame >= SOF_RING_FRAMES || numSampleFrames > SOF_RING_FRAMES - firstSampleFrame ||
+	    !mSof->capturing()) {
 		bzero(dst, n * sizeof(float));
 		return kIOReturnSuccess;
 	}
@@ -589,34 +599,29 @@ void VoodooHDASofEngine::nrConvert(const void *sampleBuf, float *dst, UInt32 fir
 		mNrStrengthApplied = want;
 	}
 	/*
-	 * The HAL does not always read in one monotonic sequence: IO contexts restart, cycles get
-	 * skipped after an overload, and reads can overlap. Judge every read against the DMA write
-	 * position: older than what was fed -> already denoised, just copy; a small step ahead ->
-	 * denoise up to it; a big jump or input the DMA may have overwritten -> skip ahead, keeping the
-	 * denoiser state and feeding a short pre-roll so [first, end) is valid at once (no reset).
+	 * Judge the read against the DMA write position (sofNrJudge). A skip starts again with a short
+	 * pre-roll, so [first, end) is valid at once, and without any audio from before the gap.
 	 */
-	UInt32 end = (firstSampleFrame + numSampleFrames) % SOF_RING_FRAMES;
-	UInt32 w = mSof->captureFrame();
-	UInt32 ageIn = (w + SOF_RING_FRAMES - mNrInPos) % SOF_RING_FRAMES;
-	UInt32 ageEnd = (w + SOF_RING_FRAMES - end) % SOF_RING_FRAMES;
-	UInt32 restart = (firstSampleFrame + SOF_RING_FRAMES - SOF_NR_PREROLL) % SOF_RING_FRAMES;
-	if (!mNrSync) {
-		nrReset();
-		mNrInPos = restart;
-	} else if (ageEnd >= ageIn) {
+	UInt32 end, gap, w = mSof->captureBytes() / SOF_DMIC_FRAME_BYTES;
+	SofNrAction act = sofNrJudge(w, mNrFed, (firstSampleFrame + numSampleFrames) % SOF_RING_FRAMES, SOF_RING_FRAMES,
+				     SOF_NR_MAX_AGE, SOF_NR_MAX_FEED, &end, &gap);
+	if (!mNrSync || act == kSofNrSkip) {
+		if (!mNrSync) {
+			nrReset();
+		} else {
+			if (++mNrSkips <= 5)		/* rare; first few are worth a line */
+				ENGLOG("noise reduction: read jumped %u frames ahead, skipping ahead", (unsigned)gap);
+			nrFlush();
+		}
+		mNrFed = (end - numSampleFrames - SOF_NR_PREROLL) & SOF_POS_MASK;
+		act = kSofNrFeed;
+	} else if (act == kSofNrCopy) {
 		mNrBehind++;			/* nothing new to feed */
-	} else if (ageIn > SOF_NR_MAX_AGE || ageIn - ageEnd > SOF_NR_MAX_FEED) {
-		if (++mNrSkips <= 5)			/* rare; first few are worth a line */
-			ENGLOG("noise reduction: read jumped %u frames ahead (fed %u frames old), skipping ahead",
-			       (unsigned)(ageIn - ageEnd), (unsigned)ageIn);
-		mNrFill = 0;
-		mNrInPos = restart;
-	} else if (ageIn - ageEnd > mNrMaxGap) {
-		mNrMaxGap = ageIn - ageEnd;
+	} else if (gap > mNrMaxGap) {
+		mNrMaxGap = gap;
 	}
-	if (ageEnd < ageIn || !mNrSync || mNrInPos == restart)
+	if (act == kSofNrFeed)
 		nrFeed((const SInt16 *)sampleBuf, end);
-	mNrSync = true;
 	__builtin_ia32_ldmxcsr(mxcsr);
 	for (UInt32 i = 0; i < numSampleFrames; i++) {
 		float v = mNrOut[firstSampleFrame + i] * scale;

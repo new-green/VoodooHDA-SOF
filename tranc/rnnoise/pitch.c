@@ -38,7 +38,6 @@
 #include "pitch.h"
 #include "common.h"
 #include "celt_lpc.h"
-#include "math.h"
 
 static void find_best_pitch(opus_val32 *xcorr, opus_val16 *y, int len,
                             int max_pitch, int *best_pitch

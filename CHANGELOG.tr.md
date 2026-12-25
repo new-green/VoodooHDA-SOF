@@ -5,7 +5,13 @@
 ## Yayınlanmadı
 
 ### Eklenenler
-- İkinci bir HP ProBook 440 G9 (`103c:8979`) için profil. Bu laptopta artık yalnızca `-voodoosof` yetiyor, `-voodoosofcandidate` gerekmiyor. Firmware ve topoloji ilkiyle birebir aynı. @YangZhou91 stres testini orada gürültü azaltma açıkken çalıştırdı: 179 kayıt, hiçbiri başarısız olmadı (#3). Giriş seviyesi, uzun kayıt ve uyku/uyanma denenmedi. Sürücü kodu değişmedi.
+- İkinci bir HP ProBook 440 G9 (`103c:8979`) için profil. Bu laptopta artık yalnızca `-voodoosof` yetiyor, `-voodoosofcandidate` gerekmiyor. Firmware ve topoloji ilkiyle birebir aynı. @YangZhou91 stres testini orada gürültü azaltma açıkken çalıştırdı: 179 kayıt, hiçbiri başarısız olmadı (#3). Giriş seviyesi, uzun kayıt ve uyku/uyanma denenmedi. Profil, sürücü kodunda bir şey değiştirmiyor.
+
+### Düzeltilenler
+- Gürültü azaltmalı mikrofonla, bir kaydın hemen ardından açılan yeni kayıt, eskisinin en fazla 49 ms'lik sesiyle başlayabiliyordu. Sürücü 341 ms'lik halka tamponda yalnızca yerini biliyordu, kaçıncı turda olduğunu bilmiyordu. Artık kaydın başından itibaren sayıyor ve okuma sıçradığında eski sesin tamamını unutuyor.
+- Gürültü azaltma gücü %100'ün altındayken (varsayılan %50), bilerek bırakılan gürültü RNNoise'un ses perdesi süzgecinden geçiyor ve metalik duyuluyordu. Artık yalnızca kısılmış, doğal gürültü kalıyor. %100'de ses eskisiyle bit bit aynı.
+- Gürültü azaltmalı mikrofon, eklediği 20 ms'lik gecikmeyi macOS'a bildirmiyordu, bu yüzden uygulamalar sesi görüntüyle hizalayamıyordu.
+- Bekçi akışı yeniden başlatırken iki mikrofon da son 341 ms'yi tekrarlamak yerine sessiz kalıyor.
 
 ## 3.6.9-sof6 (2026-12-24), deneysel
 

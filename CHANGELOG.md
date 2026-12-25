@@ -5,7 +5,13 @@
 ## Unreleased
 
 ### Added
-- Profile for a second HP ProBook 440 G9 (`103c:8979`), so it needs only `-voodoosof`, no longer `-voodoosofcandidate`. It uses exactly the same firmware and topology as the first one. @YangZhou91 ran the stress test there with noise reduction on: 179 recordings, none failed (#3). Input level, long recordings and sleep/wake were not tested. The driver code has not changed.
+- Profile for a second HP ProBook 440 G9 (`103c:8979`), so it needs only `-voodoosof`, no longer `-voodoosofcandidate`. It uses exactly the same firmware and topology as the first one. @YangZhou91 ran the stress test there with noise reduction on: 179 recordings, none failed (#3). Input level, long recordings and sleep/wake were not tested. The profile itself changes no driver code.
+
+### Fixed
+- A recording that started shortly after another one with the noise-reduced microphone could begin with up to 49 ms of the old recording. The driver only knew its place in the 341 ms ring buffer, not which lap it was in. It now counts from the start of the capture, and forgets all old audio when the reading jumps.
+- At noise reduction strengths below 100 % (the default is 50 %), the noise that is left on purpose went through RNNoise's pitch filter and sounded metallic. It is now the plain noise, only quieter. At 100 % the sound is bit for bit the same as before.
+- The noise-reduced microphone did not report its 20 ms of extra delay to macOS, so apps could not line it up with video.
+- While the watchdog restarts the stream, both microphones are silent instead of repeating the last 341 ms.
 
 ## 3.6.9-sof6 (2026-12-24), experimental
 

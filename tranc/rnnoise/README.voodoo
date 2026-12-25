@@ -2,7 +2,7 @@ RNNoise v0.1.1 ("last classic version", https://github.com/xiph/rnnoise tag v0.1
 commit of the tag), BSD-3-Clause (see COPYING), built into the kernel for the
 noise-reduced input device ("Internal Microphone (Noise Reduction)") of VoodooHDASofEngine.
 
-Kernel changes (output verified bit-identical to the stock library on a DMIC recording):
+Kernel changes (output at strength 100 % verified bit-identical to the stock library on a DMIC recording):
   - no libc/libm: rnn_kern.h provides sqrt/fabs (SSE), floor, log10 (atanh series),
     sin/cos (Taylor; only for the one-time FFT twiddles / window / DCT tables);
     FFT state comes from a static arena (rnnk_alloc), nothing is freed
@@ -10,12 +10,16 @@ Kernel changes (output verified bit-identical to the stock library on a DMIC rec
     static (single instance, the caller serializes); deepest call chain ~2.5 KB
   - GRU states inline in DenoiseState instead of calloc; rnnoise_create/destroy,
     rnn_reader.c (FILE model loading), the TRAINING main() and stdio removed
-  - band gains can be floored (rnnk_gain_floor, the "strength" slider: floor
-    10^(-0.02 * %), 100 % = 0 = stock behaviour); applied after the gain smoothing
+  - the noise can be left in down to a floor (rnnk_gain_floor, the "strength" slider: floor
+    10^(-0.02 * %), 100 % = 0 = stock behaviour); after the gain smoothing, bands below the
+    floor are filled up with the input from before the pitch filter. Flooring the gain itself
+    would leave pitch-filtered noise, which sounds metallic (tests/test-rnnoise.sh)
+  - rnnk_flush forgets the audio history but keeps the network state, for jumps in the input
   - rnn.c: compute_dense/compute_gru add one input to all neurons at a time instead of one
     neuron at a time (the weights are stored that way), so the compiler can use SSE; same
     additions in the same order, bit-identical (tests/test-rnnoise.sh). build-kext.sh passes
     -mimplicit-float for these files, or -mkernel would keep the loops scalar
   - the caller flushes denormals (MXCSR FTZ/DAZ) around rnnk_process: fading states after
     digital silence made it several times slower
-  - wrapper API: rnnoise_kern.h (rnnk_init / rnnk_set_floor / rnnk_reset / rnnk_process)
+  - wrapper API: rnnoise_kern.h (rnnk_init / rnnk_set_floor / rnnk_reset / rnnk_flush /
+    rnnk_process)

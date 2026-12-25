@@ -189,6 +189,32 @@ static void polling()
 	      sofNextPollMs(16383, 16384, 48000, 5, 50, 25) == 5 && sofNextPollMs(16384 * 3, 16384, 48000, 5, 50, 25) == 50);
 }
 
+/* noise-reduced reads: a 16384-frame ring, reads of 512 that end 536 frames behind the DMA, limits as in the engine */
+static SofNrAction judge(UInt32 write, UInt32 fed, UInt32 *end, UInt32 *gap, UInt32 behind = 536)
+{
+	return sofNrJudge(write & SOF_POS_MASK, fed & SOF_POS_MASK, (write - behind) % 16384, 16384, 16384 - 2048, 4096, end, gap);
+}
+
+static void nrReads()
+{
+	UInt32 end, gap;
+	CHECK("nr: the next read is fed", judge(100000, 100000 - 536 - 512, &end, &gap) == kSofNrFeed && end == 100000 - 536 && gap == 512);
+	CHECK("nr: an overlapping read is copied", judge(100000, 100000 - 536, &end, &gap) == kSofNrCopy &&
+	      judge(100000, 100000 - 300, &end, &gap) == kSofNrCopy);
+	CHECK("nr: a small gap is fed, a big one skipped", judge(100000, 100000 - 536 - 4096, &end, &gap) == kSofNrFeed &&
+	      judge(100000, 100000 - 536 - 4097, &end, &gap) == kSofNrSkip);
+	bool all = true;
+	for (UInt32 pause = 4097; pause < 200000; pause += 7)	/* the ring frame alone looks "already denoised" or "a small step" */
+		all = all && judge(300000 + pause, 300000 - 536, &end, &gap) == kSofNrSkip && gap == pause;
+	CHECK("nr: a new recording after any pause never gets audio from an earlier lap", all);
+	all = true;
+	for (UInt32 w = 0u - 9000u; w != 9000u; w++)
+		all = all && judge(w, w - 536 - 512, &end, &gap) == kSofNrFeed && gap == 512 && end == ((w - 536) & SOF_POS_MASK);
+	CHECK("nr: the position counter may wrap", all);
+	CHECK("nr: input the DMA may have overwritten is skipped", judge(100000, 100000 - 14337, &end, &gap, 12000) == kSofNrSkip &&
+	      judge(100000, 100000 - 14336, &end, &gap, 12000) == kSofNrFeed);
+}
+
 struct Rule { UInt16 vendor, device, subVendor, subDevice; UInt8 revision, flags; UInt16 profile; };
 
 static void matching()
@@ -227,6 +253,7 @@ int main()
 	capture();
 	watchdog();
 	polling();
+	nrReads();
 	std::printf("\n%d passed, %d failed\n", pass, failed);
 	return failed != 0;
 }

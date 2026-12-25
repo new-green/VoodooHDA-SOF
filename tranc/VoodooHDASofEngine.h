@@ -32,6 +32,7 @@ enum { kSofNrOff = 0, kSofNrLight = 1, kSofNrStrong = 2 };
 #define SOF_NR_CHUNK			4096	/* longer reads are denoised in pieces of this size */
 #define SOF_NR_MAX_AGE			(SOF_RING_FRAMES - 2048)	/* older input may be overwritten by DMA */
 #define SOF_NR_PREROLL			(2 * RNNK_FRAME)	/* fed before a (re)start point: no silent gap */
+#define SOF_NR_LATENCY			(2 * RNNK_FRAME)	/* what the denoiser adds: see nrFeed */
 #define SOF_NR_LIMIT			29204.0f	/* -1 dBFS in 16-bit scale */
 #define SOF_NR_LIMIT_RELEASE		0.000208312f	/* 100 ms at 48 kHz */
 
@@ -91,7 +92,7 @@ private:
 	IOLock *mNrLock;
 	UInt32 mNrMode;
 	bool mNrSync;			/* false: restart at the next read */
-	UInt32 mNrInPos;		/* ring frame of the next input frame to feed */
+	UInt32 mNrFed;			/* next input frame to feed, counted from the capture start (sofNrJudge) */
 	UInt32 mNrBlockStart;		/* ring frame of mNrIn[0] */
 	UInt32 mNrFill;
 	SInt16 *mNrRaw;			/* RNNK_FRAME ring frames, copied out of the uncached DMA buffer */
@@ -119,12 +120,13 @@ private:
 	UInt32 mLevelPublished;
 	uint64_t mLevelAt;			/* uptime (abs) of the last SofSpeechLevel check */
 	void nrReset();
+	void nrFlush();
 	void nrGate(float vad);
 	void nrConvert(const void *sampleBuf, float *dst, UInt32 firstSampleFrame, UInt32 numSampleFrames);
 
 	UInt32 pollPosition();			/* returns the ms until the next poll */
 	bool createControls();
-	void nrFeed(const SInt16 *ring, UInt32 endFrame);
+	void nrFeed(const SInt16 *ring, UInt32 endPos);
 	static IOReturn volumeChanged(OSObject *target, IOAudioControl *control, SInt32 oldValue, SInt32 newValue);
 	static IOReturn muteChanged(OSObject *target, IOAudioControl *control, SInt32 oldValue, SInt32 newValue);
 	static void posTimerFired(OSObject *owner, IOTimerEventSource *sender);

@@ -169,4 +169,29 @@ static inline UInt32 sofNextPollMs(UInt32 frame, UInt32 ringFrames, UInt32 rateH
 	return toWrap - guardMs > maxMs ? maxMs : toWrap - guardMs;
 }
 
+/*
+ * Noise-reduced read: what to do for the ring frames that end at endFrame. The HAL does not read in
+ * one endless sequence: a new recording can join after a pause, cycles get skipped, reads overlap.
+ * All positions but endFrame count frames since the capture start (mod 2^30, the DMA position counts
+ * bytes mod 2^32), not ring frames: after a pause longer than the ring, a ring frame alone looks just
+ * like one from the previous lap, and audio from before the pause would pass as the new recording.
+ *  Copy: nothing newer than what was already denoised
+ *  Feed: denoise the gap [fedPos, *endPos)
+ *  Skip: the gap is too big, or the DMA may have overwritten it: start again just before the read
+ */
+enum SofNrAction { kSofNrCopy, kSofNrFeed, kSofNrSkip };
+#define SOF_POS_MASK		0x3FFFFFFFU
+
+static inline SofNrAction sofNrJudge(UInt32 writePos, UInt32 fedPos, UInt32 endFrame, UInt32 ringFrames,
+				     UInt32 maxAge, UInt32 maxFeed, UInt32 *endPos, UInt32 *gap)
+{
+	*endPos = (writePos - (writePos - endFrame) % ringFrames) & SOF_POS_MASK;
+	*gap = (*endPos - fedPos) & SOF_POS_MASK;
+	if (((fedPos - *endPos) & SOF_POS_MASK) < ringFrames)
+		return kSofNrCopy;
+	if (*gap > maxFeed || ((writePos - fedPos) & SOF_POS_MASK) > maxAge)
+		return kSofNrSkip;
+	return kSofNrFeed;
+}
+
 #endif /* _VOODOO_HDA_SOF_LOGIC_H */

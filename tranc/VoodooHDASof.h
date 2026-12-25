@@ -328,6 +328,7 @@ public:
 	UInt32 captureBytes();		/* host DMA linear position since capture start, bytes (wraps at 4 GB) */
 	/* changes every time the DMIC stream is (re)started; engines re-anchor their time stamps */
 	UInt32 captureGeneration() const { return mCaptureGen; }
+	bool capturing() const { return mCapturing; }	/* false while the watchdog restarts the stream */
 	/* an engine saw the position frozen while capturing: restart the stream (rate limited, async) */
 	void captureStalled();
 	/* -voodoosofdbg only: "stall" stops the DMIC host DMA behind the driver's back, "ipc" marks IPC broken */

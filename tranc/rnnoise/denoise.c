@@ -459,6 +459,9 @@ float rnnoise_process_frame(DenoiseState *st, float *out, const float *in) {
   static float gf[FREQ_SIZE]={1};
   float vad_prob = 0;
   int silence;
+  static kiss_fft_cpx D[FREQ_SIZE];	/* kernel port: the spectrum before the pitch filter */
+  static float df[FREQ_SIZE];
+  float d[NB_BANDS];
   static const float a_hp[2] = {-1.99599, 0.99600};
   static const float b_hp[2] = {-2, 1};
   biquad(x, st->mem_hp_x, in, b_hp, a_hp, FRAME_SIZE);
@@ -466,12 +469,13 @@ float rnnoise_process_frame(DenoiseState *st, float *out, const float *in) {
 
   if (!silence) {
     compute_rnn(&st->rnn, g, &vad_prob, features);
+    if (rnnk_gain_floor > 0) RNN_COPY(D, X, FREQ_SIZE);
     pitch_filter(X, P, Ex, Ep, Exp, g);
     for (i=0;i<NB_BANDS;i++) {
       float alpha = .6f;
       g[i] = MAX16(g[i], alpha*st->lastg[i]);
       st->lastg[i] = g[i];
-      g[i] = MAX16(g[i], rnnk_gain_floor);
+      d[i] = MAX16(0, rnnk_gain_floor - g[i]);
     }
     interp_band_gain(gf, g);
 #if 1
@@ -480,6 +484,15 @@ float rnnoise_process_frame(DenoiseState *st, float *out, const float *in) {
       X[i].i *= gf[i];
     }
 #endif
+    /* Fill the bands up to the floor with the untouched input. (Flooring the gain instead kept noise
+       that went through the pitch filter, which gave the residual noise a metallic pitch.) */
+    if (rnnk_gain_floor > 0) {
+      interp_band_gain(df, d);
+      for (i=0;i<FREQ_SIZE;i++) {
+        X[i].r += df[i]*D[i].r;
+        X[i].i += df[i]*D[i].i;
+      }
+    }
   }
 
   frame_synthesis(st, out, X);
@@ -517,6 +530,19 @@ int rnnk_init(float gain_floor)
 void rnnk_reset(void)
 {
   rnnoise_init(&rnnk_state, NULL);
+}
+
+/* the input jumped: no audio from before the gap may leak out of the windows or the pitch filter */
+void rnnk_flush(void)
+{
+  DenoiseState *st = &rnnk_state;
+  RNN_CLEAR(st->analysis_mem, FRAME_SIZE);
+  RNN_CLEAR(st->synthesis_mem, FRAME_SIZE);
+  RNN_CLEAR(st->pitch_buf, PITCH_BUF_SIZE);
+  RNN_CLEAR(st->mem_hp_x, 2);
+  RNN_CLEAR(st->lastg, NB_BANDS);
+  st->last_gain = 0;
+  st->last_period = 0;
 }
 
 void rnnk_set_floor(float gain_floor)
